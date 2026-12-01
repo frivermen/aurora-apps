@@ -1,0 +1,5 @@
+*/build/
+build/
+imx508-toolchain/
+*.o
+*.tmp

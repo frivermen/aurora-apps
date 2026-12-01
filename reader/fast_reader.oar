@@ -1,0 +1,8 @@
+#!/bin/sh
+export LD_LIBRARY_PATH=/opt/onyx/arm/lib:/lib:/usr/lib
+DIR=$(dirname "$0")
+chmod +x "$DIR/.fast_reader"
+killall -STOP gui_shell system_manager 2>/dev/null
+sleep 1
+"$DIR/.fast_reader"
+killall -CONT system_manager gui_shell 2>/dev/null

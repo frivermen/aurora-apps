@@ -1,0 +1,12 @@
+#!/bin/sh
+export PATH=/opt/onyx/arm/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LD_LIBRARY_PATH=/opt/onyx/arm/lib:/lib:/usr/lib
+DIR=$(dirname "$0")
+chmod +x "$DIR/.wifi_share"
+
+killall -STOP gui_shell system_manager 2>/dev/null
+sleep 1
+
+"$DIR/.wifi_share"
+
+killall -CONT system_manager gui_shell 2>/dev/null
