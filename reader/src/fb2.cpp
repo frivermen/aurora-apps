@@ -189,7 +189,6 @@ static void XMLCALL on_end(void* data, const char* name) {
         ParagraphItem emp;
         emp.is_empty = true;
         emp.is_title = false;
-        ctx->paragraphs.push_back(emp);
         ctx->paragraphs.push_back(ctx->cur_para);
         ctx->paragraphs.push_back(emp);
       }
@@ -603,7 +602,7 @@ std::vector<PageData> paginate_fb2(const std::string& path, FontRenderer& font, 
   const int MARGIN_R = cfg.margin_right;
   const int MARGIN_T = STATUS_H + cfg.margin_top + ASCENDER;
   const int MARGIN_B = cfg.margin_bottom;
-  const int LINE_H = cfg.line_spacing;
+  const int LINE_H = (cfg.font_size * cfg.line_spacing_pct + 50) / 100;
   const int INDENT = cfg.font_size;
   const int MAX_W = scr_w - MARGIN_L - MARGIN_R;
   if (MAX_W < 100) return pages;
@@ -633,12 +632,23 @@ std::vector<PageData> paginate_fb2(const std::string& path, FontRenderer& font, 
       continue;
     }
 
-    if (para.toc_index >= 0 && para.toc_index < (int)ctx.toc_titles.size()) {
-      ctx.toc_titles[para.toc_index].page = (int)pages.size();
-    } else if (para.toc_index <= -2) {
-      int sidx = -para.toc_index - 2;
-      if (sidx >= 0 && sidx < (int)ctx.toc_subtitles.size()) {
-        ctx.toc_subtitles[sidx].page = (int)pages.size();
+    if (para.toc_index >= 0 || para.toc_index <= -2) {
+      if (!cur_page.words.empty()) {
+        build_footnotes_block(page_notes, footnote_font, cfg.footnote_font_size, MARGIN_L, MAX_W, scr_h - MARGIN_B, cur_page.footnote_words, cur_page.footnote_sep_y);
+        pages.push_back(cur_page);
+        cur_page = PageData();
+        page_notes.clear();
+        page_note_ids.clear();
+        cur_fn_height = 0;
+        cur_y = MARGIN_T;
+      }
+      if (para.toc_index >= 0 && para.toc_index < (int)ctx.toc_titles.size()) {
+        ctx.toc_titles[para.toc_index].page = (int)pages.size();
+      } else if (para.toc_index <= -2) {
+        int sidx = -para.toc_index - 2;
+        if (sidx >= 0 && sidx < (int)ctx.toc_subtitles.size()) {
+          ctx.toc_subtitles[sidx].page = (int)pages.size();
+        }
       }
     }
 
@@ -680,7 +690,7 @@ std::vector<PageData> paginate_fb2(const std::string& path, FontRenderer& font, 
         int add = words[end_wi].w + (end_wi > wi ? space_w : 0);
         if (line_w + add > avail_w) {
           // Пробуем перенос по слогам, если опция включена
-          if (cfg.hyphenation && !para.is_title) {
+          if (cfg.hyphenation && !para.is_title && words[end_wi].note_ref.empty()) {
             int rem_w = avail_w - line_w - (end_wi > wi ? space_w : 0);
             const GlyphInfo* hg = font.get_glyph('-', words[end_wi].style);
             int hyph_w = hg ? hg->advance : 8;
@@ -729,11 +739,26 @@ std::vector<PageData> paginate_fb2(const std::string& path, FontRenderer& font, 
         if (!words[k].note_ref.empty() && page_note_ids.find(words[k].note_ref) == page_note_ids.end()) {
           std::map<std::string, std::string>::const_iterator it = ctx.notes.find(words[k].note_ref);
           if (it != ctx.notes.end()) {
-            page_note_ids.insert(words[k].note_ref);
-            page_notes.push_back(it->second);
+            std::vector<std::string> test_notes = page_notes;
+            test_notes.push_back(it->second);
             WordPosVec tmp_w;
             int tmp_sep = 0;
-            cur_fn_height = build_footnotes_block(page_notes, footnote_font, cfg.footnote_font_size, MARGIN_L, MAX_W, scr_h - MARGIN_B, tmp_w, tmp_sep);
+            int new_fn_h = build_footnotes_block(test_notes, footnote_font, cfg.footnote_font_size, MARGIN_L, MAX_W, scr_h - MARGIN_B, tmp_w, tmp_sep);
+            if (!cur_page.words.empty() && cur_y > scr_h - MARGIN_B - new_fn_h) {
+              build_footnotes_block(page_notes, footnote_font, cfg.footnote_font_size, MARGIN_L, MAX_W, scr_h - MARGIN_B, cur_page.footnote_words, cur_page.footnote_sep_y);
+              pages.push_back(cur_page);
+              cur_page = PageData();
+              page_notes.clear();
+              page_note_ids.clear();
+              cur_fn_height = 0;
+              cur_y = MARGIN_T;
+              test_notes.clear();
+              test_notes.push_back(it->second);
+              new_fn_h = build_footnotes_block(test_notes, footnote_font, cfg.footnote_font_size, MARGIN_L, MAX_W, scr_h - MARGIN_B, tmp_w, tmp_sep);
+            }
+            page_note_ids.insert(words[k].note_ref);
+            page_notes.push_back(it->second);
+            cur_fn_height = new_fn_h;
           }
         }
       }

@@ -90,6 +90,7 @@ static int run_numpad(EpdScreen& epd, FontRenderer& font, const std::string& tit
   static long last_tap_ms = 0;
   drain_input(keys_fd, touch_fd);
   bool need_draw = true;
+  bool partial_draw = false;
 
   while (true) {
     int W = epd.width();
@@ -221,6 +222,7 @@ static std::string run_file_browser(EpdScreen& epd, FontRenderer& font, const st
   drain_input(keys_fd, touch_fd);
   bool reload_dir = true;
   bool need_draw = true;
+  bool partial_draw = false;
   std::vector<DirEntry> items;
 
   while (true) {
@@ -383,6 +385,7 @@ static bool run_margins_menu(EpdScreen& epd, FontRenderer& ui_font, ReaderConfig
   static long last_tap_ms = 0;
   drain_input(keys_fd, touch_fd);
   bool need_draw = true;
+  bool partial_draw = false;
   while (true) {
     int W = epd.width();
     int H = epd.height();
@@ -542,6 +545,7 @@ static int run_toc_menu(EpdScreen& epd, FontRenderer& ui_font, const std::vector
   static long last_tap_ms = 0;
   drain_input(keys_fd, touch_fd);
   bool need_draw = true;
+  bool partial_draw = false;
 
   while (true) {
     int W = epd.width();
@@ -591,7 +595,8 @@ static int run_toc_menu(EpdScreen& epd, FontRenderer& ui_font, const std::vector
       epd.draw_rect(24 + (btn_w + gap) * 2, btn_y, btn_w, btn_h, 2, COLOR_BLACK);
       ui_font.draw_utf8_centered(&(*epd.back_buf.begin()), 24 + (btn_w + gap) * 2, btn_y + 45, btn_w, "След. >");
 
-      epd.flush(true);
+      epd.flush(!partial_draw);
+      partial_draw = false;
       drain_input(keys_fd, touch_fd);
       last_tap_ms = now_mono_ms();
       raw_x = -1;
@@ -704,6 +709,7 @@ bool run_settings_menu(EpdScreen& epd, FontRenderer& ui_font, ReaderConfig& cfg,
   static long last_tap_ms = 0;
   drain_input(keys_fd, touch_fd);
   bool need_draw = true;
+  bool partial_draw = false;
   std::vector<int> rots;
   rots.push_back(0);
   rots.push_back(90);
@@ -738,7 +744,7 @@ bool run_settings_menu(EpdScreen& epd, FontRenderer& ui_font, ReaderConfig& cfg,
       labels.push_back("6. Жирный (Bold): " + basename_of(cfg.font_bold));
       snprintf(buf, 256, "7. Размер шрифта: %d px", cfg.font_size);
       labels.push_back(buf);
-      snprintf(buf, 256, "8. Межстрочный интервал: %d px", cfg.line_spacing);
+      snprintf(buf, 256, "8. Межстрочный интервал: %d%%", cfg.line_spacing_pct);
       labels.push_back(buf);
       snprintf(buf, 256, "9. Обновление экрана: каждые %d стр.", cfg.refresh_every);
       labels.push_back(buf);
@@ -820,7 +826,8 @@ bool run_settings_menu(EpdScreen& epd, FontRenderer& ui_font, ReaderConfig& cfg,
           ui_font.draw_utf8(&(*epd.back_buf.begin()), 36, y + 6, labels[i], W - 36);
         }
       }
-      epd.flush(true);
+      epd.flush(!partial_draw);
+      partial_draw = false;
       drain_input(keys_fd, touch_fd);
       last_tap_ms = now_mono_ms();
       raw_x = -1;
@@ -920,6 +927,7 @@ bool run_settings_menu(EpdScreen& epd, FontRenderer& ui_font, ReaderConfig& cfg,
         ui_set_backlight(new_bl);
       }
       need_draw = true;
+      partial_draw = true;
     } else if (activated_idx == 2) {
       std::string chosen = run_file_browser(epd, ui_font, "Выбор книги (.fb2 / .zip)", dirname_of(cfg.book_path), false, keys_fd, touch_fd);
       if (!chosen.empty() && chosen != cfg.book_path) {
@@ -965,7 +973,6 @@ bool run_settings_menu(EpdScreen& epd, FontRenderer& ui_font, ReaderConfig& cfg,
       int val = run_numpad(epd, ui_font, "Размер шрифта (px)", cfg.font_size, 14, 64, keys_fd, touch_fd);
       if (val != cfg.font_size) {
         cfg.font_size = val;
-        if (cfg.line_spacing < cfg.font_size + 4) cfg.line_spacing = cfg.font_size + 8;
         out_action = ACT_RELOAD_FONT_AND_BOOK;
       }
       drain_input(keys_fd, touch_fd);
@@ -973,9 +980,9 @@ bool run_settings_menu(EpdScreen& epd, FontRenderer& ui_font, ReaderConfig& cfg,
       raw_y = -1;
       need_draw = true;
     } else if (activated_idx == 7) {
-      int val = run_numpad(epd, ui_font, "Межстрочный интервал (px)", cfg.line_spacing, 16, 110, keys_fd, touch_fd);
-      if (val != cfg.line_spacing) {
-        cfg.line_spacing = val;
+      int val = run_numpad(epd, ui_font, "Межстрочный интервал (%)", cfg.line_spacing_pct, 80, 250, keys_fd, touch_fd);
+      if (val != cfg.line_spacing_pct) {
+        cfg.line_spacing_pct = val;
         out_action = ACT_REPAGINATE_ONLY;
       }
       drain_input(keys_fd, touch_fd);

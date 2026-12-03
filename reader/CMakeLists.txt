@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.10)
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 
-set(TOOLCHAIN_ROOT "$ENV{HOME}/onyx/imx508-toolchain")
+set(TOOLCHAIN_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../imx508-toolchain")
 set(GCC_BIN_DIR "${TOOLCHAIN_ROOT}/opt/freescale/usr/local/gcc-4.4.4-glibc-2.11.1-multilib-1.0/arm-fsl-linux-gnueabi/bin")
 set(SDK_DIR "${TOOLCHAIN_ROOT}/opt/onyx/arm")
 
@@ -33,14 +33,15 @@ add_executable(fast_reader
 )
 target_link_libraries(fast_reader freetype expat z rt)
 
-set(BOOX_IP "192.168.11.137" CACHE STRING "IP address of Onyx Boox")
+set(BOOX_IP "192.168.50.22" CACHE STRING "IP address of Onyx Boox")
 set(BOOX_REMOTE_DIR "/media/sd/progs/reader")
 
 add_custom_target(push
     DEPENDS fast_reader
-    COMMAND sh -c "(echo 'killall -9 fast_reader .fast_reader 2>/dev/null; mkdir -p \"${BOOX_REMOTE_DIR}\"; exit'; sleep 0.5) | nc -w 2 ${BOOX_IP} 2323 >/dev/null"
-    COMMAND sh -c "(printf '${BOOX_REMOTE_DIR}/.fast_reader\\n'; cat $<TARGET_FILE:fast_reader>) | nc --send-only -w 2 ${BOOX_IP} 2324"
-    COMMAND sh -c "(printf '${BOOX_REMOTE_DIR}/fast_reader.oar\\n'; cat ${CMAKE_CURRENT_SOURCE_DIR}/fast_reader.oar) | nc --send-only -w 2 ${BOOX_IP} 2324"
+    COMMAND python3 -c "import socket, time; s=socket.create_connection(('${BOOX_IP}', 2323), 3); s.sendall(b'killall -9 fast_reader .fast_reader 2>/dev/null; mkdir -p \"${BOOX_REMOTE_DIR}\"; exit\\n'); time.sleep(0.3); s.close()"
+    COMMAND python3 -c "import socket; s=socket.create_connection(('${BOOX_IP}', 2324), 5); s.sendall(b'${BOOX_REMOTE_DIR}/.fast_reader\\n' + open('$<TARGET_FILE:fast_reader>', 'rb').read()); s.shutdown(socket.SHUT_WR); s.recv(16); s.close()"
+    COMMAND python3 -c "import socket; s=socket.create_connection(('${BOOX_IP}', 2324), 5); s.sendall(b'${BOOX_REMOTE_DIR}/fast_reader.oar\\n' + open('${CMAKE_CURRENT_SOURCE_DIR}/fast_reader.oar', 'rb').read()); s.shutdown(socket.SHUT_WR); s.recv(16); s.close()"
+    COMMAND python3 -c "import socket, time; s=socket.create_connection(('${BOOX_IP}', 2323), 3); s.sendall(b'chmod +x \"${BOOX_REMOTE_DIR}/.fast_reader\" \"${BOOX_REMOTE_DIR}/fast_reader.oar\" && sync; exit\\n'); time.sleep(0.3); s.close()"
     COMMAND ${CMAKE_COMMAND} -E echo "Pushed .fast_reader & fast_reader.oar to ${BOOX_IP}:${BOOX_REMOTE_DIR}"
     VERBATIM
 )

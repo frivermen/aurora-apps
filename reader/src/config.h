@@ -12,7 +12,7 @@ struct ReaderConfig {
   std::string font_italic;
   std::string font_bold;
   int font_size;
-  int line_spacing;
+  int line_spacing_pct;
   int refresh_every;
   int margin_left;
   int margin_right;
@@ -30,7 +30,7 @@ struct ReaderConfig {
         font_italic("/media/sd/fonts/Bitter-MediumItalic.ttf"),
         font_bold("/media/sd/fonts/Bitter-Bold.ttf"),
         font_size(28),
-        line_spacing(36),
+        line_spacing_pct(130),
         refresh_every(10),
         margin_left(34),
         margin_right(34),
@@ -66,9 +66,12 @@ struct ReaderConfig {
       else if (strcmp(k, "font_size") == 0) {
         int x = atoi(v);
         if (x >= 12 && x <= 72) font_size = x;
+      } else if (strcmp(k, "line_spacing_pct") == 0) {
+        int x = atoi(v);
+        if (x >= 80 && x <= 300) line_spacing_pct = x;
       } else if (strcmp(k, "line_spacing") == 0) {
         int x = atoi(v);
-        if (x >= 14 && x <= 120) line_spacing = x;
+        if (x >= 14 && x <= 120 && font_size > 0) line_spacing_pct = (x * 100 + font_size / 2) / font_size;
       } else if (strcmp(k, "refresh_every") == 0) {
         int x = atoi(v);
         if (x >= 1 && x <= 500) refresh_every = x;
@@ -111,7 +114,7 @@ struct ReaderConfig {
     fprintf(f, "font_italic=%s\n", font_italic.c_str());
     fprintf(f, "font_bold=%s\n", font_bold.c_str());
     fprintf(f, "font_size=%d\n", font_size);
-    fprintf(f, "line_spacing=%d\n", line_spacing);
+    fprintf(f, "line_spacing_pct=%d\n", line_spacing_pct);
     fprintf(f, "refresh_every=%d\n", refresh_every);
     fprintf(f, "margin_left=%d\n", margin_left);
     fprintf(f, "margin_right=%d\n", margin_right);
