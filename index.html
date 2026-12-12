@@ -176,6 +176,8 @@
       background: var(--fg); color: var(--bg); padding: 10px 20px; border-radius: 6px;
       font-size: 17px; font-weight: 600; z-index: 600; opacity: 0; pointer-events: none; transition: opacity 0.2s;
     }  </style>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#f2e5bc" />
 </head>
 <body>
   <div id="rsvp-toast"></div>
@@ -1422,6 +1424,7 @@
       })();
     })();
   </script>
+  <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(() => {}); }</script>
 </body>
 </html>
 

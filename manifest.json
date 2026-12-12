@@ -1,0 +1,16 @@
+{
+  "name": "FastReader Web",
+  "short_name": "FastReader",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2e5bc",
+  "theme_color": "#f2e5bc",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://w3.org' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%23f2e5bc'/%3E%3Ctext x='96' y='125' font-size='96' font-family='Georgia,serif' font-weight='bold' text-anchor='middle' fill='%233c3836'%3EFR%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}
