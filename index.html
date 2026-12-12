@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FastReader Web — FB2 / FB2.ZIP</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #111111;
+      --muted: #555555;
+      --border: #222222;
+      --border-light: #bbbbbb;
+      --card-bg: #f4f4f4;
+      --active-bg: #e2e2e2;
+    }
+    body.theme-sepia {
+      --bg: #f4ecd8;
+      --fg: #2b2218;
+      --muted: #6b5b47;
+      --border: #3d3124;
+      --border-light: #cbbca4;
+      --card-bg: #ebe0c7;
+      --active-bg: #dfd0b0;
+    }
+    body.theme-night {
+      --bg: #121212;
+      --fg: #d6d6d6;
+      --muted: #8a8a8a;
+      --border: #888888;
+      --border-light: #383838;
+      --card-bg: #1e1e1e;
+      --active-bg: #2c2c2c;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; touch-action: manipulation; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #brightness-layer { position: fixed; inset: 0; pointer-events: none; background: #000; opacity: 0; z-index: 9999; }
+    #app { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); }
+    #status-bar { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-light); white-space: nowrap; overflow: hidden; flex-shrink: 0; }
+    #sb-left { flex: 1 1 38%; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+    #sb-mid { flex: 0 0 auto; text-align: center; padding: 0 8px; font-weight: 600; }
+    #sb-right { flex: 1 1 38%; text-align: right; overflow: hidden; text-overflow: ellipsis; }
+    #page-viewport { position: relative; flex: 1 1 auto; width: 100%; overflow: hidden; display: flex; flex-direction: column; }
+    #page-content { flex: 1 1 auto; overflow: hidden; }
+    .book-line { display: flex; justify-content: space-between; align-items: baseline; white-space: nowrap; }
+    .book-line.left-align { justify-content: flex-start; gap: 0.28em; }
+    .book-line.center-align { justify-content: center; gap: 0.28em; font-weight: 700; }
+    .span-bold { font-weight: 700; }
+    .span-italic { font-style: italic; }
+    .span-note { text-decoration: underline; text-decoration-style: dotted; }
+    #footnotes-box { flex-shrink: 0; padding-top: 8px; }
+    #footnotes-sep { width: 33.33%; height: 1px; background: var(--border-light); margin-bottom: 6px; }
+    .footnote-item { line-height: 1.25; margin-bottom: 3px; color: var(--fg); }
+    #welcome-screen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; z-index: 5; background: var(--bg); }
+    #welcome-screen.hidden { display: none; }
+    .big-btn { padding: 14px 26px; font-size: 18px; font-weight: 600; border: 2px solid var(--border); background: var(--card-bg); color: var(--fg); border-radius: 6px; cursor: pointer; margin: 8px; }
+    .big-btn:active { background: var(--active-bg); }
+    .modal-overlay { position: fixed; inset: 0; background: var(--bg); z-index: 100; display: flex; flex-direction: column; padding: 14px 18px; }
+    .modal-overlay.hidden { display: none; }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 10px; border-bottom: 2px solid var(--border); margin-bottom: 10px; flex-shrink: 0; }
+    .modal-title { font-size: 21px; font-weight: 700; }
+    .modal-body { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+    .menu-row { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 8px 14px; border: 1px solid var(--border-light); border-radius: 4px; background: var(--bg); font-size: 17px; gap: 10px; }
+    .menu-row.clickable { cursor: pointer; }
+    .menu-row.clickable:active, .menu-row.active-item { background: var(--active-bg); border-color: var(--border); }
+    .row-label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row-controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .ctrl-btn { min-width: 44px; height: 38px; padding: 0 12px; border: 2px solid var(--border); background: var(--card-bg); color: var(--fg); font-size: 16px; font-weight: 600; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .ctrl-btn:active, .ctrl-btn.selected { background: var(--fg); color: var(--bg); }
+    .slider-wrap { display: flex; align-items: center; gap: 8px; min-width: 220px; }
+    input[type="range"] { flex: 1 1 auto; accent-color: var(--fg); height: 28px; cursor: pointer; }
+    .modal-footer { display: flex; gap: 10px; padding-top: 10px; border-top: 1px solid var(--border-light); margin-top: 8px; flex-shrink: 0; }
+    .modal-footer .ctrl-btn { flex: 1 1 0; height: 46px; font-size: 17px; }
+    #drop-hint { position: fixed; inset: 12px; border: 3px dashed var(--border); background: var(--bg); opacity: 0.95; z-index: 500; display: none; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; }
+    .num-input {
+      width: 64px; height: 38px; text-align: center;
+      font-size: 16px; font-weight: 700;
+      border: 2px solid var(--border); background: var(--card-bg); color: var(--fg);
+      border-radius: 4px; user-select: text; -webkit-user-select: text; font-family: inherit;
+    }
+    .num-input:focus { outline: none; background: var(--fg); color: var(--bg); }
+    .num-input::-webkit-inner-spin-button, .num-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .rsvp-anchor-word {
+      background: var(--fg);
+      color: var(--bg);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+    .book-word-pick { cursor: pointer; }
+    .book-word-pick:hover { text-decoration: underline; }
+    #rsvp-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--bg);
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    #rsvp-overlay.hidden { display: none; }
+    #rsvp-top-ctx, #rsvp-bot-ctx {
+      flex: 1 1 0;
+      opacity: 0.38;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    #rsvp-top-ctx { justify-content: flex-end; padding-bottom: 10px; }
+    #rsvp-bot-ctx { justify-content: flex-start; padding-top: 10px; }
+    #rsvp-center-band {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px 0;
+      border-top: 1px solid var(--border-light);
+      border-bottom: 1px solid var(--border-light);
+    }
+    #rsvp-word-box {
+      position: relative;
+      display: flex;
+      align-items: baseline;
+      width: 100%;
+      white-space: nowrap;
+      font-size: 1.55em;
+    }
+    #rsvp-left-part {
+      flex: 0 0 43%;
+      text-align: right;
+      color: var(--fg);
+    }
+    #rsvp-orp-char {
+      flex: 0 0 auto;
+      position: relative;
+      color: #cc241d;
+      font-weight: 700;
+    }
+    #rsvp-orp-char::before,
+    #rsvp-orp-char::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 2px;
+      height: 8px;
+      background: var(--border-light);
+    }
+    #rsvp-orp-char::before { top: -12px; }
+    #rsvp-orp-char::after { bottom: -12px; }
+    #rsvp-right-part {
+      flex: 1 1 auto;
+      text-align: left;
+      color: var(--fg);
+    }    #rsvp-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-top: 2px solid var(--border);
+      background: var(--card-bg);
+      z-index: 30;
+      flex-shrink: 0;
+    }
+    #rsvp-bar.hidden { display: none; }
+    #rsvp-bar .ctrl-btn { height: 34px; padding: 0 10px; font-size: 14px; min-width: 36px; }
+    #rsvp-bar .num-input { height: 34px; width: 56px; font-size: 14px; }
+    #rsvp-toast {
+      position: fixed; top: 66%; left: 50%; transform: translate(-50%, -50%);
+      background: var(--fg); color: var(--bg); padding: 10px 20px; border-radius: 6px;
+      font-size: 17px; font-weight: 600; z-index: 600; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+    }  </style>
+</head>
+<body>
+  <div id="rsvp-toast"></div>
+  <div id="drop-hint">Отпустите файл .fb2 или .fb2.zip для открытия</div>
+  
+  <input type="file" id="font-input" accept=".ttf,.otf,.woff,.woff2" style="display:none" />
+
+  <div id="app">
+    <div id="status-bar">
+      <div id="sb-left">до конца главы: —</div>
+      <div id="sb-mid">0 / 0</div>
+      <div id="sb-right">00:00</div>
+    </div>
+    <div id="page-viewport">
+      <div id="page-content"></div>
+      <div id="footnotes-box" style="display:none">
+        <div id="footnotes-sep"></div>
+        <div id="footnotes-list"></div>
+      </div>
+      <div id="rsvp-overlay" class="hidden">
+        <div id="rsvp-top-ctx"></div>
+        <div id="rsvp-center-band">
+          <div id="rsvp-word-box">
+            <span id="rsvp-left-part"></span><span id="rsvp-orp-char"></span><span id="rsvp-right-part"></span>
+          </div>
+        </div>
+        <div id="rsvp-bot-ctx"></div>
+      </div>      <div id="welcome-screen">
+        <h2 style="margin:0 0 10px 0;">FastReader Web</h2>
+        <p style="color:var(--muted); max-width:460px; margin:0 0 20px 0;">
+          Откройте книгу в формате <b>.fb2</b> или <b>.fb2.zip</b>.<br/>
+          Навигация: клик/тап по центру и низу экрана — листание,<br/>
+          верхний правый угол — меню, верхний левый угол — библиотека.
+        </p>
+        <div>
+          <div class="big-btn" id="btn-welcome-open" style="position:relative; display:inline-block; overflow:hidden;">Выбрать файл книги<input type="file" id="file-input" style="position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer;" /></div>
+          <button class="big-btn" id="btn-welcome-lib">Библиотека</button>
+        </div>
+      </div>
+    </div>
+    <div id="rsvp-bar" class="hidden">
+      <button class="ctrl-btn" id="rb-prev" title="Назад по предложениям">&larr;</button>
+      <button class="ctrl-btn" id="rb-play">Старт</button>
+      <button class="ctrl-btn" id="rb-next" title="Следующее предложение">&rarr;</button>
+      <button class="ctrl-btn" id="rb-wpm-m">-</button>
+      <input type="number" class="num-input" id="rb-wpm-inp" min="60" max="1200" value="300" title="Скорость (слов/мин)" />
+      <button class="ctrl-btn" id="rb-wpm-p">+</button>
+      <button class="ctrl-btn" id="rb-pick">Выбор места</button>
+      <button class="ctrl-btn" id="rb-settings">Настройки</button>
+      <button class="ctrl-btn" id="rb-exit">Выход</button>
+    </div>
+  </div>
+
+  <div id="modal-settings" class="modal-overlay hidden">
+    <div class="modal-header"><div class="modal-title">Настройки чтения</div><button class="ctrl-btn" id="btn-close-settings">Закрыть</button></div>
+    <div class="modal-body">
+      <div class="menu-row clickable" id="row-toc"><div class="row-label" id="lbl-toc">1. Оглавление (0 глав)</div><div class="row-controls"><span>&rsaquo;</span></div></div>
+      <div class="menu-row">
+        <div class="row-label">2. Тема оформления:</div>
+        <div class="row-controls">
+          <button class="ctrl-btn" data-theme="gruvbox">Gruvbox</button>
+          <button class="ctrl-btn" data-theme="paper">Бумага</button>
+          <button class="ctrl-btn" data-theme="sepia">Сепия</button>
+          <button class="ctrl-btn" data-theme="night">Ночь</button>
+        </div>
+      </div>
+      <div class="menu-row">
+        <div class="row-label">3. Свои цвета:</div>
+        <div class="row-controls">
+          <label class="ctrl-btn" style="gap:6px; cursor:pointer;">Фон <input type="color" id="inp-bg-color" value="#f2e5bc" style="width:26px; height:24px; border:none; background:none; padding:0; cursor:pointer;" /></label>
+          <label class="ctrl-btn" style="gap:6px; cursor:pointer;">Текст <input type="color" id="inp-fg-color" value="#3c3836" style="width:26px; height:24px; border:none; background:none; padding:0; cursor:pointer;" /></label>
+        </div>
+      </div>
+      <div class="menu-row clickable" id="row-open-book"><div class="row-label" id="lbl-book-name">4. Книга: не выбрана</div><div class="row-controls"><button class="ctrl-btn">Открыть</button></div></div>
+      <div class="menu-row">
+        <div class="row-label" id="lbl-font-name">5. Шрифт текста:</div>
+        <div class="row-controls">
+          <button class="ctrl-btn" data-font="Georgia, 'Times New Roman', serif">Serif</button>
+          <button class="ctrl-btn" data-font="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">Sans</button>
+          <button class="ctrl-btn" id="btn-load-font">Свой .ttf</button>
+        </div>
+      </div>
+      <div class="menu-row"><div class="row-label">6. Размер шрифта (px):</div><div class="row-controls"><button class="ctrl-btn" id="btn-fs-minus">-</button><input type="number" class="num-input" id="inp-font-size" min="14" max="64" value="24" /><button class="ctrl-btn" id="btn-fs-plus">+</button></div></div>
+      <div class="menu-row"><div class="row-label">7. Межстрочный интервал (%):</div><div class="row-controls"><button class="ctrl-btn" id="btn-ls-minus">-</button><input type="number" class="num-input" id="inp-line-spacing" min="80" max="250" value="130" /><button class="ctrl-btn" id="btn-ls-plus">+</button></div></div>
+      <div class="menu-row clickable" id="row-margins"><div class="row-label" id="lbl-margins">8. Поля (Л / П / В / Н): 34 / 34 / 14 / 12</div><div class="row-controls"><span>&rsaquo;</span></div></div>
+      <div class="menu-row">
+        <div class="row-label">9. Статус-бар (Шрифт / Отступ):</div>
+        <div class="row-controls">
+          <button class="ctrl-btn" id="btn-sbf-minus">-</button><input type="number" class="num-input" id="inp-sb-font" min="10" max="36" value="16" /><button class="ctrl-btn" id="btn-sbf-plus">+</button>
+          <span style="width:6px"></span>
+          <button class="ctrl-btn" id="btn-sbm-minus">-</button><input type="number" class="num-input" id="inp-sb-margin" min="0" max="40" value="8" /><button class="ctrl-btn" id="btn-sbm-plus">+</button>
+        </div>
+      </div>
+      <div class="menu-row clickable" id="row-hyphen"><div class="row-label" id="lbl-hyphen">10. Переносы слов: Вкл</div><div class="row-controls"><span id="badge-hyphen" class="ctrl-btn">Вкл</span></div></div>
+      <div class="menu-row"><div class="row-label">11. Скорость RSVP (слов/мин):</div><div class="row-controls"><button class="ctrl-btn" id="btn-wpm-minus">-</button><input type="number" class="num-input" id="inp-rsvp-wpm" min="60" max="1200" value="300" /><button class="ctrl-btn" id="btn-wpm-plus">+</button></div></div>
+    </div>
+    <div class="modal-footer"><button class="ctrl-btn" id="btn-back-reading">Вернуться к чтению</button></div>
+  </div>
+  <div id="modal-toc" class="modal-overlay hidden"><div class="modal-header"><div class="modal-title" id="toc-header-title">Оглавление</div><button class="ctrl-btn" id="btn-close-toc">Назад</button></div><div class="modal-body" id="toc-list"></div></div>
+  <div id="modal-margins" class="modal-overlay hidden">
+    <div class="modal-header"><div class="modal-title">Настройка полей (px)</div><button class="ctrl-btn" id="btn-close-margins">Готово</button></div>
+    <div class="modal-body">
+      <div class="menu-row"><div class="row-label">Левое поле (px):</div><div class="row-controls"><button class="ctrl-btn" data-m="left" data-d="-4">-</button><input type="number" class="num-input" id="inp-m-left" min="0" max="200" value="34" /><button class="ctrl-btn" data-m="left" data-d="4">+</button></div></div>
+      <div class="menu-row"><div class="row-label">Правое поле (px):</div><div class="row-controls"><button class="ctrl-btn" data-m="right" data-d="-4">-</button><input type="number" class="num-input" id="inp-m-right" min="0" max="200" value="34" /><button class="ctrl-btn" data-m="right" data-d="4">+</button></div></div>
+      <div class="menu-row"><div class="row-label">Верхнее поле (px):</div><div class="row-controls"><button class="ctrl-btn" data-m="top" data-d="-4">-</button><input type="number" class="num-input" id="inp-m-top" min="0" max="200" value="14" /><button class="ctrl-btn" data-m="top" data-d="4">+</button></div></div>
+      <div class="menu-row"><div class="row-label">Нижнее поле (px):</div><div class="row-controls"><button class="ctrl-btn" data-m="bottom" data-d="-4">-</button><input type="number" class="num-input" id="inp-m-bottom" min="0" max="200" value="12" /><button class="ctrl-btn" data-m="bottom" data-d="4">+</button></div></div>
+    </div>
+    <div id="rsvp-bar" class="hidden">
+      <button class="ctrl-btn" id="rb-prev" title="Назад по предложениям">&larr;</button>
+      <button class="ctrl-btn" id="rb-play">Старт</button>
+      <button class="ctrl-btn" id="rb-next" title="Следующее предложение">&rarr;</button>
+      <button class="ctrl-btn" id="rb-wpm-m">-</button>
+      <input type="number" class="num-input" id="rb-wpm-inp" min="60" max="1200" value="300" title="Скорость (слов/мин)" />
+      <button class="ctrl-btn" id="rb-wpm-p">+</button>
+      <button class="ctrl-btn" id="rb-pick">Выбор места</button>
+      <button class="ctrl-btn" id="rb-settings">Настройки</button>
+      <button class="ctrl-btn" id="rb-exit">Выход</button>
+    </div>
+  </div>  <div id="modal-lib" class="modal-overlay hidden">
+    <div class="modal-header"><div class="modal-title">Библиотека</div><div><label for="file-input" class="ctrl-btn" id="btn-lib-add">+ Добавить книгу</label><button class="ctrl-btn" id="btn-close-lib">Закрыть</button></div></div>
+    <div class="modal-body" id="lib-list"></div>
+  </div>
+  <script>
+    (() => {
+      const DEFAULT_CFG = {
+        theme: 'gruvbox', bgColor: '#f2e5bc', fgColor: '#3c3836', brightness: 100, fontFamily: "Georgia, 'Times New Roman', serif",
+        fontSize: 24, lineSpacingPct: 130, marginLeft: 34, marginRight: 34,
+        marginTop: 14, marginBottom: 12, statusFontSize: 16, statusMargin: 8, hyphenation: true, rsvpWpm: 300
+      };
+      let cfg = { ...DEFAULT_CFG };
+      try {
+        const saved = JSON.parse(localStorage.getItem('fastreader_cfg') || 'null');
+        if (saved && typeof saved === 'object') cfg = { ...DEFAULT_CFG, ...saved };
+      } catch (e) {}
+      function saveCfg() { try { localStorage.setItem('fastreader_cfg', JSON.stringify(cfg)); } catch (e) {} }
+
+      let dbPromise = null;
+      function openDB() {
+        if (dbPromise) return dbPromise;
+        dbPromise = new Promise((resolve, reject) => {
+          const req = indexedDB.open('FastReaderWebDB', 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains('books')) req.result.createObjectStore('books', { keyPath: 'id' });
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        return dbPromise;
+      }
+      async function dbPutBook(rec) {
+        const db = await openDB();
+        return new Promise((res, rej) => { const tx = db.transaction('books', 'readwrite'); tx.objectStore('books').put(rec); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+      }
+      async function dbGetBook(id) {
+        const db = await openDB();
+        return new Promise((res, rej) => { const tx = db.transaction('books', 'readonly'); const r = tx.objectStore('books').get(id); r.onsuccess = () => res(r.result || null); r.onerror = () => rej(r.error); });
+      }
+      async function dbGetAllBooks() {
+        const db = await openDB();
+        return new Promise((res, rej) => { const tx = db.transaction('books', 'readonly'); const r = tx.objectStore('books').getAll(); r.onsuccess = () => res(r.result || new Array()); r.onerror = () => rej(r.error); });
+      }
+      async function dbDeleteBook(id) {
+        const db = await openDB();
+        return new Promise((res, rej) => { const tx = db.transaction('books', 'readwrite'); tx.objectStore('books').delete(id); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+      }
+
+      async function extractFb2FromBuffer(arrayBuffer) {
+        const u8 = new Uint8Array(arrayBuffer);
+        if (u8.length >= 4 && u8.at(0) === 0x50 && u8.at(1) === 0x4b && u8.at(2) === 0x03 && u8.at(3) === 0x04) {
+          const view = new DataView(arrayBuffer);
+          let eocd = -1;
+          const minScan = Math.max(0, u8.length - 66000);
+          for (let i = u8.length - 22; i >= minScan; i--) {
+            if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+          }
+          if (eocd < 0) throw new Error('Invalid ZIP');
+          const totalEntries = view.getUint16(eocd + 10, true);
+          let cdOffset = view.getUint32(eocd + 16, true);
+          let chosen = null;
+          const decName = new TextDecoder('utf-8');
+          for (let i = 0; i < totalEntries; i++) {
+            if (view.getUint32(cdOffset, true) !== 0x02014b50) break;
+            const method = view.getUint16(cdOffset + 10, true);
+            const compSize = view.getUint32(cdOffset + 20, true);
+            const uncompSize = view.getUint32(cdOffset + 24, true);
+            const fnLen = view.getUint16(cdOffset + 28, true);
+            const exLen = view.getUint16(cdOffset + 30, true);
+            const cmLen = view.getUint16(cdOffset + 32, true);
+            const lfhOff = view.getUint32(cdOffset + 42, true);
+            const nameStr = decName.decode(u8.subarray(cdOffset + 46, cdOffset + 46 + fnLen));
+            cdOffset += 46 + fnLen + exLen + cmLen;
+            if (compSize === 0 && uncompSize === 0) continue;
+            const isFb2 = /\.fb2$/i.test(nameStr);
+            if (!chosen || isFb2) { chosen = { method, compSize, lfhOff }; if (isFb2) break; }
+          }
+          if (!chosen) throw new Error('No FB2 in ZIP');
+          const lfnLen = view.getUint16(chosen.lfhOff + 26, true);
+          const lexLen = view.getUint16(chosen.lfhOff + 28, true);
+          const dataStart = chosen.lfhOff + 30 + lfnLen + lexLen;
+          const compSlice = u8.subarray(dataStart, dataStart + chosen.compSize);
+          let xmlBytes;
+          if (chosen.method === 0) {
+            xmlBytes = compSlice;
+          } else if (chosen.method === 8) {
+            const ds = new DecompressionStream('deflate-raw');
+            const writer = ds.writable.getWriter();
+            writer.write(compSlice);
+            writer.close();
+            xmlBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+          } else {
+            throw new Error('Unsupported ZIP method');
+          }
+          return decodeXmlBytes(xmlBytes);
+        }
+        return decodeXmlBytes(u8);
+      }
+
+      function decodeXmlBytes(u8) {
+        const head = new TextDecoder('ascii').decode(u8.subarray(0, 250));
+        const m = head.match(/encoding=(["'])([^"']+)\1/i);
+        const enc = m ? m.at(2).toLowerCase() : 'utf-8';
+        try { return new TextDecoder(enc).decode(u8); } catch (e) { return new TextDecoder('utf-8').decode(u8); }
+      }
+      const VOWELS = new Set('аеёиоуыэюяАЕЁИОУЫЭЮЯaeiouyAEIOUY'.split(''));
+      const SIGN_J = new Set('ьЬъЪйЙ'.split(''));
+      function isLetter(ch) { return (ch >= 'а' && ch <= 'я') || (ch >= 'А' && ch <= 'Я') || ch === 'ё' || ch === 'Ё' || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); }
+
+      function findHyphenBreaks(word) {
+        const breaks = new Array();
+        let start = 0;
+        while (start < word.length && !isLetter(word.charAt(start))) start++;
+        let end = word.length;
+        while (end > start && !isLetter(word.charAt(end - 1))) end--;
+        if (end - start < 4) return breaks;
+
+        for (let i = start + 2; i + 2 <= end; i++) {
+          if (SIGN_J.has(word.charAt(i)) || word.charAt(i - 1) === '-') continue;
+          let vL = false, vR = false;
+          for (let l = start; l < i; l++) if (VOWELS.has(word.charAt(l))) { vL = true; break; }
+          for (let r = i; r < end; r++) if (VOWELS.has(word.charAt(r))) { vR = true; break; }
+          if (!vL || !vR) continue;
+          const prevV = VOWELS.has(word.charAt(i - 1));
+          const curV = VOWELS.has(word.charAt(i));
+          if (prevV && curV) continue;
+          if (!prevV && !curV) breaks.push(i);
+          else if (prevV && !curV && i + 1 < end && (VOWELS.has(word.charAt(i + 1)) || SIGN_J.has(word.charAt(i + 1)))) breaks.push(i);
+        }
+        return breaks;
+      }
+
+      function parseFb2Xml(xmlText) {
+        const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+        const notesMap = new Map();
+        const bodies = Array.from(doc.getElementsByTagName('body'));
+        let mainBody = null;
+        for (const b of bodies) {
+          const bName = (b.getAttribute('name') || '').toLowerCase();
+          if (bName === 'notes' || bName === 'footnotes') {
+            for (const sec of Array.from(b.getElementsByTagName('section'))) {
+              const id = sec.getAttribute('id');
+              if (id) {
+                const txt = sec.textContent.replace(/\s+/g, ' ').trim();
+                if (txt) notesMap.set(id, txt);
+              }
+            }
+          } else if (!mainBody) mainBody = b;
+        }
+        const bookTitleEl = doc.querySelector('description title-info book-title');
+        const bookTitle = bookTitleEl ? bookTitleEl.textContent.trim() : '';
+        const paragraphs = new Array(), tocTitles = new Array(), tocSubtitles = new Array();
+        if (!mainBody) return { bookTitle, paragraphs, tocTitles, tocSubtitles, notesMap };
+
+        function collectSpans(node, style, noteRef, outSpans) {
+          for (const child of node.childNodes) {
+            if (child.nodeType === Node.TEXT_NODE) {
+              const cleaned = child.nodeValue.replace(/[\r\n\t]+/g, ' ');
+              if (cleaned) outSpans.push({ text: cleaned, style, noteRef });
+            } else if (child.nodeType === Node.ELEMENT_NODE) {
+              const tag = child.localName || child.nodeName.toLowerCase();
+              if (tag === 'binary') continue;
+              let nextStyle = style, nextNote = noteRef;
+              if (tag === 'emphasis' || tag === 'i') nextStyle = style === 'bold' ? 'bold' : 'italic';
+              else if (tag === 'strong' || tag === 'b') nextStyle = 'bold';
+              else if (tag === 'a') {
+                const href = child.getAttribute('l:href') || child.getAttribute('xlink:href') || child.getAttribute('href') || '';
+                if (href.startsWith('#') && href.length > 1) nextNote = href.slice(1);
+              }
+              collectSpans(child, nextStyle, nextNote, outSpans);
+            }
+          }
+        }
+
+        function walkBody(node) {
+          for (const child of node.childNodes) {
+            if (child.nodeType !== Node.ELEMENT_NODE) continue;
+            const tag = child.localName || child.nodeName.toLowerCase();
+            if (tag === 'binary') continue;
+            if (tag === 'empty-line') {
+              paragraphs.push({ isEmpty: true, isTitle: false, tocIndex: null, spans: new Array() });
+            } else if (tag === 'title') {
+              const spans = new Array();
+              collectSpans(child, 'bold', '', spans);
+              const fullText = spans.map(s => s.text).join('').replace(/\s+/g, ' ').trim();
+              if (fullText) {
+                const idx = tocTitles.length;
+                tocTitles.push({ title: fullText, page: 0 });
+                paragraphs.push({ isEmpty: false, isTitle: true, tocIndex: { kind: 'title', idx }, spans });
+                paragraphs.push({ isEmpty: true, isTitle: false, tocIndex: null, spans: new Array() });
+              }
+            } else if (tag === 'p' || tag === 'v' || tag === 'subtitle') {
+              const isSub = tag === 'subtitle';
+              const spans = new Array();
+              collectSpans(child, isSub ? 'bold' : 'regular', '', spans);
+              const fullText = spans.map(s => s.text).join('').replace(/\s+/g, ' ').trim();
+              if (fullText) {
+                let tocIndex = null;
+                if (isSub) {
+                  const idx = tocSubtitles.length;
+                  tocSubtitles.push({ title: fullText, page: 0 });
+                  tocIndex = { kind: 'subtitle', idx };
+                }
+                paragraphs.push({ isEmpty: false, isTitle: isSub, tocIndex, spans });
+              }
+            } else walkBody(child);
+          }
+        }
+        walkBody(mainBody);
+        return { bookTitle, paragraphs, tocTitles, tocSubtitles, notesMap };
+      }
+      const measureCtx = document.createElement('canvas').getContext('2d');
+      function measureWord(text, sizePx, style) {
+        measureCtx.font = `${style === 'italic' ? 'italic ' : ''}${style === 'bold' ? '700 ' : ''}${sizePx}px ${cfg.fontFamily}`;
+        return measureCtx.measureText(text).width;
+      }
+
+      function paginateBook(parsed, viewW, viewH) {
+        const pages = new Array();
+        if (!parsed || !parsed.paragraphs.length) return { pages, toc: new Array() };
+        const statusH = cfg.statusMargin * 2 + cfg.statusFontSize + 2;
+        const maxW = viewW - cfg.marginLeft - cfg.marginRight;
+        const maxH = viewH - statusH - cfg.marginTop - cfg.marginBottom;
+        if (maxW < 120 || maxH < 100) return { pages, toc: new Array() };
+
+        const lineH = Math.round((cfg.fontSize * cfg.lineSpacingPct) / 100);
+        const indentW = cfg.fontSize;
+        const spaceW = measureWord(' ', cfg.fontSize, 'regular');
+        const fnFontSize = Math.max(12, Math.round(cfg.fontSize * 0.72));
+        const fnLineH = Math.round(fnFontSize * 1.25);
+        const tocTitles = parsed.tocTitles.map(t => ({ ...t }));
+        const tocSubtitles = parsed.tocSubtitles.map(t => ({ ...t }));
+
+        function calcFootnotesHeight(noteTexts) {
+          if (!noteTexts.length) return 0;
+          let totalLines = 0;
+          for (const nt of noteTexts) {
+            const words = nt.split(/\s+/).filter(Boolean);
+            let lw = 0, lines = 1;
+            for (const w of words) {
+              const ww = measureWord(w, fnFontSize, 'regular');
+              const add = ww + (lw > 0 ? spaceW * 0.75 : 0);
+              if (lw + add > maxW && lw > 0) { lines++; lw = ww; } else lw += add;
+            }
+            totalLines += lines;
+          }
+          return 16 + totalLines * fnLineH;
+        }
+
+        let curLines = new Array(), curY = 0, pageNotes = new Array(), pageNoteIds = new Set(), curFnH = 0;
+        function flushPage() {
+          pages.push({ lines: curLines, footnotes: pageNotes.slice() });
+          curLines = new Array(); curY = 0; pageNotes = new Array(); pageNoteIds = new Set(); curFnH = 0;
+        }
+
+        let paraCounter = 0;
+        let sentCounter = 0;
+        let nextWordStartsSent = true;
+
+        for (const para of parsed.paragraphs) {
+          if (para.isEmpty) {
+            nextWordStartsSent = true;
+            curY += Math.round(lineH * 0.5);
+            if (curY + lineH > maxH - curFnH && curLines.length > 0) flushPage();
+            continue;
+          }
+          if (para.tocIndex) {
+            if (curLines.length > 0) flushPage();
+            if (para.tocIndex.kind === 'title') tocTitles.at(para.tocIndex.idx).page = pages.length;
+            else tocSubtitles.at(para.tocIndex.idx).page = pages.length;
+          }
+          paraCounter++;
+          if (para.isTitle) nextWordStartsSent = true;
+          const tokens = new Array();
+          for (const sp of para.spans) {
+            for (const w of sp.text.split(' ')) {
+              if (w.length > 0) {
+                if (nextWordStartsSent) { sentCounter++; nextWordStartsSent = false; }
+                tokens.push({
+                  text: w, style: sp.style, noteRef: sp.noteRef,
+                  w: measureWord(w, cfg.fontSize, sp.style),
+                  paraId: paraCounter, sentId: sentCounter,
+                  isTitle: para.isTitle, isEndOfPara: false
+                });
+                if (/[.!?…]["»”')]*$/.test(w)) nextWordStartsSent = true;
+              }
+            }
+          }
+          if (tokens.length > 0) {
+            tokens.at(tokens.length - 1).isEndOfPara = true;
+            nextWordStartsSent = true;
+          }
+          let wi = 0, firstLine = !para.isTitle;
+          while (wi < tokens.length) {
+            const indent = firstLine ? indentW : 0;
+            const availW = maxW - indent;
+            let lineW = 0, endWi = wi, wasHyphenated = false;
+
+            while (endWi < tokens.length) {
+              const tok = tokens.at(endWi);
+              const add = tok.w + (endWi > wi ? spaceW : 0);
+              if (lineW + add > availW) {
+                if (cfg.hyphenation && !para.isTitle && !tok.noteRef) {
+                  const remW = availW - lineW - (endWi > wi ? spaceW : 0);
+                  const hyphW = measureWord('-', cfg.fontSize, tok.style);
+                  if (remW > hyphW + 16) {
+                    const brks = findHyphenBreaks(tok.text);
+                    for (let bi = brks.length - 1; bi >= 0; bi--) {
+                      const bpos = brks.at(bi);
+                      const leftStr = tok.text.slice(0, bpos) + '-';
+                      const lw = measureWord(leftStr, cfg.fontSize, tok.style);
+                      if (lw <= remW) {
+                        const rightStr = tok.text.slice(bpos);
+                        tokens.splice(endWi, 1,
+                          { ...tok, text: leftStr, w: lw, isEndOfPara: false, hyphCont: true },
+                          { ...tok, text: rightStr, w: measureWord(rightStr, cfg.fontSize, tok.style), isHyphTail: true }
+                        );
+                        lineW += (endWi > wi ? spaceW : 0) + lw;
+                        endWi++; wasHyphenated = true;
+                        break;
+                      }
+                    }
+                  }
+                }
+                if (endWi > wi) break;
+                if (endWi === wi) { lineW += tok.w; endWi++; break; }
+              }
+              lineW += add; endWi++;
+            }
+
+            for (let k = wi; k < endWi; k++) {
+              const nref = tokens.at(k).noteRef;
+              if (nref && !pageNoteIds.has(nref) && parsed.notesMap.has(nref)) {
+                const noteTxt = parsed.notesMap.get(nref);
+                const newFnH = calcFootnotesHeight(pageNotes.concat(noteTxt));
+                if (curLines.length > 0 && curY + lineH > maxH - newFnH) {
+                  flushPage();
+                  pageNoteIds.add(nref); pageNotes.push(noteTxt); curFnH = calcFootnotesHeight(pageNotes);
+                } else {
+                  pageNoteIds.add(nref); pageNotes.push(noteTxt); curFnH = newFnH;
+                }
+              }
+            }
+            if (curLines.length > 0 && curY + lineH > maxH - curFnH) flushPage();
+            const lastLine = (endWi === tokens.length) && !wasHyphenated;
+            curLines.push({ tokens: tokens.slice(wi, endWi), indent, align: para.isTitle ? 'center' : (lastLine ? 'left' : 'justify'), isChapterStart: !!(para.tocIndex && wi === 0) });
+            curY += lineH; firstLine = false; wi = endWi;
+          }
+        }
+        if (curLines.length > 0 || pages.length === 0) flushPage();
+        return { pages, toc: tocTitles.length > 1 ? tocTitles : (tocSubtitles.length ? tocSubtitles : tocTitles) };
+      }
+                  let currentBookId = null, currentBookMeta = null, parsedBook = null, bookPages = new Array(), bookToc = new Array(), curPage = 0;
+
+      function mixHex(c1, c2, w) {
+        const h2r = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+        const a = h2r(c1), b = h2r(c2);
+        const m = a.map((v, i) => Math.round(v * (1 - w) + b.at(i) * w).toString(16).padStart(2, '0'));
+        return '#' + m.join('');
+      }
+
+      function applyTheme() {
+        const presets = {
+          gruvbox: { bg: '#f2e5bc', fg: '#3c3836' },
+          paper:   { bg: '#ffffff', fg: '#111111' },
+          sepia:   { bg: '#f4ecd8', fg: '#2b2218' },
+          night:   { bg: '#121212', fg: '#d6d6d6' }
+        };
+        if (presets[cfg.theme]) { cfg.bgColor = presets[cfg.theme].bg; cfg.fgColor = presets[cfg.theme].fg; }
+        const root = document.documentElement;
+        root.style.setProperty('--bg', cfg.bgColor);
+        root.style.setProperty('--fg', cfg.fgColor);
+        root.style.setProperty('--muted', mixHex(cfg.fgColor, cfg.bgColor, 0.35));
+        root.style.setProperty('--border', mixHex(cfg.fgColor, cfg.bgColor, 0.2));
+        root.style.setProperty('--border-light', mixHex(cfg.bgColor, cfg.fgColor, 0.25));
+        root.style.setProperty('--card-bg', mixHex(cfg.bgColor, cfg.fgColor, 0.08));
+        root.style.setProperty('--active-bg', mixHex(cfg.bgColor, cfg.fgColor, 0.16));
+        document.querySelectorAll('[data-theme]').forEach(btn => btn.classList.toggle('selected', btn.dataset.theme === cfg.theme));
+        document.getElementById('inp-bg-color').value = cfg.bgColor;
+        document.getElementById('inp-fg-color').value = cfg.fgColor;
+      }
+
+      function pagesLeftInChapter() {
+        if (!bookPages.length) return 0;
+        let nextChapPage = bookPages.length;
+        for (const item of bookToc) { if (item.page > curPage) { nextChapPage = item.page; break; } }
+        const rem = (nextChapPage - 1) - curPage;
+        return rem > 0 ? rem : 0;
+      }
+
+      function renderStatusBar() {
+        const sb = document.getElementById('status-bar');
+        sb.style.fontSize = cfg.statusFontSize + 'px';
+        sb.style.padding = `${cfg.statusMargin}px ${cfg.marginRight}px ${cfg.statusMargin}px ${cfg.marginLeft}px`;
+        sb.style.fontFamily = cfg.fontFamily;
+        const total = bookPages.length, rem = pagesLeftInChapter();
+        document.getElementById('sb-left').textContent = total === 0 ? 'нет книги' : (rem > 0 ? `до конца главы: ${rem} стр.` : 'конец главы');
+        document.getElementById('sb-mid').textContent = total === 0 ? '0 / 0' : `${curPage + 1} / ${total}`;
+        const now = new Date();
+        document.getElementById('sb-right').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      }
+
+      let rsvpMode = false, rsvpView = 'pick', rsvpPlaying = false, rsvpTimer = null;
+      let rsvpWords = new Array(), rsvpSentences = new Array(), rsvpFlatLines = new Array(), rsvpIdx = 0;
+
+      function showToast(msg) {
+        const t = document.getElementById('rsvp-toast');
+        t.textContent = msg; t.style.opacity = '1';
+        clearTimeout(t._tm);
+        t._tm = setTimeout(() => { t.style.opacity = '0'; }, 1100);
+      }
+
+      function updateRsvpBar() {
+        const bar = document.getElementById('rsvp-bar');
+        if (!rsvpMode) { bar.classList.add('hidden'); return; }
+        bar.classList.remove('hidden');
+        document.getElementById('rb-play').textContent = rsvpPlaying ? 'Пауза' : 'Старт';
+        document.getElementById('rb-wpm-inp').value = cfg.rsvpWpm || 300;
+        document.getElementById('rb-pick').classList.toggle('selected', rsvpView === 'pick');
+      }
+
+      function rebuildRsvpIndex() {
+        rsvpWords = new Array();
+        rsvpSentences = new Array();
+        rsvpFlatLines = new Array();
+        let lastSent = -1;
+
+        for (let p = 0; p < bookPages.length; p++) {
+          const lines = bookPages.at(p).lines;
+          for (let l = 0; l < lines.length; l++) {
+            const line = lines.at(l);
+            if (line.isChapterStart && rsvpFlatLines.length > 0) {
+              rsvpFlatLines.push({ isEmpty: true, tokens: new Array(), indent: 0, align: 'left', pageIdx: p });
+              rsvpFlatLines.push({ isEmpty: true, tokens: new Array(), indent: 0, align: 'left', pageIdx: p });
+              rsvpFlatLines.push({ isEmpty: true, tokens: new Array(), indent: 0, align: 'left', pageIdx: p });
+            }
+            const flatLineIdx = rsvpFlatLines.length;
+            const flatLine = { isEmpty: false, tokens: line.tokens, indent: line.indent, align: line.align, pageIdx: p, firstWordIdx: rsvpWords.length };
+            rsvpFlatLines.push(flatLine);
+
+            for (let t = 0; t < line.tokens.length; t++) {
+              const tok = line.tokens.at(t);
+              if (tok.isHyphTail && rsvpWords.length > 0) {
+                const prev = rsvpWords.at(rsvpWords.length - 1);
+                prev.fullText = prev.fullText.replace(/-$/, '') + tok.text;
+                prev.isEndOfPara = tok.isEndOfPara;
+                continue;
+              }
+              const wObj = {
+                fullText: tok.text, style: tok.style, isTitle: tok.isTitle,
+                isEndOfPara: tok.isEndOfPara, paraId: tok.paraId, sentId: tok.sentId,
+                pageIdx: p, lineIdx: l, tokIdx: t, flatLineIdx: flatLineIdx
+              };
+              if (tok.sentId !== lastSent) { lastSent = tok.sentId; rsvpSentences.push(rsvpWords.length); }
+              rsvpWords.push(wObj);
+            }
+          }
+        }
+      }
+      function syncRsvpToCurrentPage() {
+        if (!rsvpWords.length) { rsvpIdx = 0; return; }
+        for (let i = 0; i < rsvpSentences.length; i++) {
+          const wIdx = rsvpSentences.at(i);
+          if (rsvpWords.at(wIdx).pageIdx >= curPage) { rsvpIdx = wIdx; return; }
+        }
+        rsvpIdx = rsvpSentences.at(rsvpSentences.length - 1);
+      }
+
+      function stepRsvpSentence(dir) {
+        if (!rsvpSentences.length) return;
+        let curS = 0;
+        for (let i = 0; i < rsvpSentences.length; i++) {
+          if (rsvpSentences.at(i) <= rsvpIdx) curS = i;
+        }
+        if (dir < 0) {
+          // Если мы не в начале текущего предложения — сначала возвращаемся в начало текущего
+          if (rsvpIdx > rsvpSentences.at(curS)) {
+            rsvpIdx = rsvpSentences.at(curS);
+          } else {
+            rsvpIdx = rsvpSentences.at(Math.max(0, curS - 1));
+          }
+        } else {
+          rsvpIdx = rsvpSentences.at(Math.min(rsvpSentences.length - 1, curS + 1));
+        }
+        curPage = rsvpWords.at(rsvpIdx).pageIdx;
+        if (rsvpView === 'read') renderRsvpScreen();
+        else renderCurrentPage();
+      }
+
+      function getOrpIndex(word) {
+        let s = 0, e = word.length;
+        while (s < e && !isLetter(word.charAt(s))) s++;
+        while (e > s && !isLetter(word.charAt(e - 1))) e--;
+        const len = e - s;
+        if (len <= 1) return s;
+        if (len <= 5) return s + 1;
+        if (len <= 9) return s + 2;
+        if (len <= 13) return s + 3;
+        return s + 4;
+      }
+
+      function calcRsvpDelay(wObj) {
+        const wpm = Number(cfg.rsvpWpm) || 300;
+        const base = 60000 / wpm;
+        const txt = (wObj && wObj.fullText) ? wObj.fullText : '';
+        const cleanLen = txt.replace(/[^a-zA-Z\u0400-\u04FF0-9]/g, '').length;
+
+        let mult = 1.0;
+        if (cleanLen <= 3) mult = 0.85;
+        else if (cleanLen > 11) mult = 1.65;
+        else if (cleanLen > 7) mult = 1.35;
+
+        if (/[,;:\-\u2013\u2014]["\u00BB\u201D')]*$/.test(txt)) {
+          mult = Math.max(mult, 1.8);
+        }
+        if (/[.!?]|\u2026/.test(txt.slice(-3))) {
+          mult = Math.max(mult, 2.6);
+        }
+        if (wObj && wObj.isEndOfPara) {
+          mult = Math.max(mult, 3.4);
+        }
+        if (wObj && wObj.isTitle) {
+          mult = Math.max(mult, 4.0);
+        }
+        return Math.round(base * mult);
+      }
+      function stepRsvpLine(dir) {
+        if (!rsvpWords.length || !rsvpFlatLines.length) return;
+        let curFL = rsvpWords.at(rsvpIdx).flatLineIdx + dir;
+        while (curFL >= 0 && curFL < rsvpFlatLines.length && rsvpFlatLines.at(curFL).isEmpty) {
+          curFL += (dir >= 0 ? 1 : -1);
+        }
+        if (curFL < 0 || curFL >= rsvpFlatLines.length) return;
+        const targetLine = rsvpFlatLines.at(curFL);
+        if (typeof targetLine.firstWordIdx === 'number' && targetLine.firstWordIdx < rsvpWords.length) {
+          rsvpIdx = targetLine.firstWordIdx;
+          curPage = rsvpWords.at(rsvpIdx).pageIdx;
+          if (rsvpView === 'read') renderRsvpScreen();
+          else renderCurrentPage();
+        }
+      }
+
+      function buildScrollLineEl(fLine, lineH) {
+        const div = document.createElement('div');
+        div.className = 'book-line' + (fLine.align === 'left' ? ' left-align' : (fLine.align === 'center' ? ' center-align' : ''));
+        div.style.height = lineH + 'px';
+        div.style.lineHeight = lineH + 'px';
+        if (fLine.indent > 0) div.style.paddingLeft = fLine.indent + 'px';
+        if (!fLine.isEmpty) {
+          for (const tok of fLine.tokens) {
+            const sp = document.createElement('span'); sp.textContent = tok.text;
+            if (tok.style === 'bold') sp.classList.add('span-bold');
+            else if (tok.style === 'italic') sp.classList.add('span-italic');
+            div.appendChild(sp);
+          }
+        }
+        return div;
+      }
+
+      function renderRsvpScreen() {
+        const ov = document.getElementById('rsvp-overlay');
+        const topCtx = document.getElementById('rsvp-top-ctx');
+        const botCtx = document.getElementById('rsvp-bot-ctx');
+        const wBox = document.getElementById('rsvp-word-box');
+        updateRsvpBar();
+
+        if (!rsvpMode || rsvpView !== 'read' || !rsvpWords.length) {
+          ov.classList.add('hidden');
+          return;
+        }
+        ov.classList.remove('hidden');
+        const wObj = rsvpWords.at(rsvpIdx);
+        if (curPage !== wObj.pageIdx) { curPage = wObj.pageIdx; }
+        renderStatusBar();
+
+        const lineH = Math.round((cfg.fontSize * cfg.lineSpacingPct) / 100);
+        const padSide = `0 ${cfg.marginRight}px 0 ${cfg.marginLeft}px`;
+        topCtx.style.padding = padSide; topCtx.style.fontFamily = cfg.fontFamily; topCtx.style.fontSize = cfg.fontSize + 'px';
+        botCtx.style.padding = padSide; botCtx.style.fontFamily = cfg.fontFamily; botCtx.style.fontSize = cfg.fontSize + 'px';
+
+        const txt = wObj.fullText;
+        const orp = getOrpIndex(txt);
+        document.getElementById('rsvp-left-part').textContent = txt.slice(0, orp);
+        document.getElementById('rsvp-orp-char').textContent = txt.charAt(orp);
+        document.getElementById('rsvp-right-part').textContent = txt.slice(orp + 1);
+        wBox.style.fontFamily = cfg.fontFamily;
+        wBox.style.fontWeight = wObj.isTitle ? '700' : (wObj.style === 'bold' ? '700' : '400');
+        wBox.style.fontStyle = wObj.style === 'italic' ? 'italic' : 'normal';
+
+        const maxVisibleLines = Math.ceil(window.innerHeight / (2 * lineH)) + 2;
+        const curFL = wObj.flatLineIdx;
+        const curLineObj = rsvpFlatLines.at(curFL);
+
+        topCtx.innerHTML = '';
+        const startTop = Math.max(0, curFL - maxVisibleLines);
+        for (let fl = startTop; fl < curFL; fl++) {
+          topCtx.appendChild(buildScrollLineEl(rsvpFlatLines.at(fl), lineH));
+        }
+        const topCurDiv = document.createElement('div');
+        topCurDiv.className = 'book-line left-align';
+        topCurDiv.style.height = lineH + 'px'; topCurDiv.style.lineHeight = lineH + 'px';
+        if (curLineObj.indent > 0) topCurDiv.style.paddingLeft = curLineObj.indent + 'px';
+        for (let t = 0; t < wObj.tokIdx; t++) {
+          const sp = document.createElement('span'); sp.textContent = curLineObj.tokens.at(t).text;
+          topCurDiv.appendChild(sp);
+        }
+        topCtx.appendChild(topCurDiv);
+
+        botCtx.innerHTML = '';
+        const botCurDiv = buildScrollLineEl(curLineObj, lineH);
+        const spans = botCurDiv.querySelectorAll('span');
+        for (let t = 0; t < spans.length; t++) {
+          if (t <= wObj.tokIdx) spans.item(t).style.visibility = 'hidden';
+        }
+        botCtx.appendChild(botCurDiv);
+
+        const endBot = Math.min(rsvpFlatLines.length, curFL + 1 + maxVisibleLines);
+        for (let fl = curFL + 1; fl < endBot; fl++) {
+          botCtx.appendChild(buildScrollLineEl(rsvpFlatLines.at(fl), lineH));
+        }
+      }
+      function stepRsvpWord(dir) {
+        if (!rsvpWords.length) return;
+        rsvpIdx = Math.max(0, Math.min(rsvpWords.length - 1, rsvpIdx + dir));
+        curPage = rsvpWords.at(rsvpIdx).pageIdx;
+        if (rsvpView === 'read') renderRsvpScreen();
+        else renderCurrentPage();
+      }
+
+      function pauseRsvpPlay() {
+        rsvpPlaying = false;
+        if (rsvpTimer !== null) { clearTimeout(rsvpTimer); rsvpTimer = null; }
+        updateRsvpBar();
+      }
+
+      function startRsvpPlay() {
+        if (!rsvpWords || rsvpWords.length === 0) return;
+        if (rsvpTimer !== null) { clearTimeout(rsvpTimer); rsvpTimer = null; }
+        rsvpView = 'read';
+        rsvpPlaying = true;
+        updateRsvpBar();
+
+        function stepNext() {
+          if (!rsvpPlaying) return;
+          renderRsvpScreen();
+          let delay = 200;
+          try {
+            const d = calcRsvpDelay(rsvpWords.at(rsvpIdx));
+            if (typeof d === 'number' && !isNaN(d) && d > 20) delay = d;
+          } catch (err) {}
+          rsvpTimer = setTimeout(() => {
+            if (!rsvpPlaying) return;
+            if (rsvpIdx + 1 < rsvpWords.length) {
+              rsvpIdx++;
+              stepNext();
+            } else {
+              pauseRsvpPlay();
+            }
+          }, delay);
+        }
+        stepNext();
+      }
+      function renderCurrentPage() {
+        renderStatusBar();
+        const welcome = document.getElementById('welcome-screen'), content = document.getElementById('page-content');
+        const fnBox = document.getElementById('footnotes-box'), fnList = document.getElementById('footnotes-list');
+        if (!bookPages.length) { welcome.classList.remove('hidden'); content.innerHTML = ''; fnBox.style.display = 'none'; return; }
+        welcome.classList.add('hidden');
+        curPage = Math.max(0, Math.min(curPage, bookPages.length - 1));
+        const page = bookPages.at(curPage);
+        const lineH = Math.round((cfg.fontSize * cfg.lineSpacingPct) / 100);
+        content.style.padding = `${cfg.marginTop}px ${cfg.marginRight}px 0 ${cfg.marginLeft}px`;
+        content.style.fontFamily = cfg.fontFamily;
+        content.style.fontSize = cfg.fontSize + 'px';
+
+        const frag = document.createDocumentFragment();
+        if (rsvpMode && rsvpView === 'pick') {
+          content.style.overflowY = 'hidden';
+          const curW = rsvpWords.length ? rsvpWords.at(rsvpIdx) : null;
+          const curFL = curW ? curW.flatLineIdx : 0;
+          const halfLines = Math.ceil(window.innerHeight / (2 * lineH)) + 3;
+          const startFL = Math.max(0, curFL - halfLines);
+          const endFL = Math.min(rsvpFlatLines.length, curFL + halfLines + 1);
+
+          for (let fl = startFL; fl < endFL; fl++) {
+            const fLine = rsvpFlatLines.at(fl);
+            const div = document.createElement('div');
+            div.className = 'book-line' + (fLine.align === 'left' ? ' left-align' : (fLine.align === 'center' ? ' center-align' : ''));
+            div.style.height = lineH + 'px'; div.style.lineHeight = lineH + 'px';
+            if (fLine.indent > 0) div.style.paddingLeft = fLine.indent + 'px';
+            if (!fLine.isEmpty) {
+              for (let t = 0; t < fLine.tokens.length; t++) {
+                const tok = fLine.tokens.at(t);
+                const sp = document.createElement('span');
+                sp.textContent = tok.text;
+                sp.classList.add('book-word-pick');
+                sp.dataset.fl = fl; sp.dataset.t = t;
+                if (curW && fl === curW.flatLineIdx && t === curW.tokIdx) {
+                  sp.classList.add('rsvp-anchor-word');
+                  sp.dataset.rsvpAnchor = '1';
+                }
+                if (tok.style === 'bold') sp.classList.add('span-bold');
+                else if (tok.style === 'italic') sp.classList.add('span-italic');
+                div.appendChild(sp);
+              }
+            }
+            frag.appendChild(div);
+          }
+          content.innerHTML = ''; content.appendChild(frag);
+          content.style.transform = '';
+          fnBox.style.display = 'none';
+          updateRsvpBar();
+          document.getElementById('rsvp-overlay').classList.add('hidden');
+          const anchor = content.querySelector('[data-rsvp-anchor="1"]');
+          if (anchor) {
+            const vpRect = document.getElementById('page-viewport').getBoundingClientRect();
+            const aRect = anchor.getBoundingClientRect();
+            const shiftY = (vpRect.top + vpRect.height / 2) - (aRect.top + aRect.height / 2);
+            content.style.transform = `translateY(${Math.round(shiftY)}px)`;
+          }
+          return;
+        }
+        content.style.overflowY = 'hidden';
+        for (let l = 0; l < page.lines.length; l++) {
+          const line = page.lines.at(l);
+          const div = document.createElement('div');
+          div.className = 'book-line' + (line.align === 'left' ? ' left-align' : (line.align === 'center' ? ' center-align' : ''));
+          div.style.height = lineH + 'px'; div.style.lineHeight = lineH + 'px';
+          if (line.indent > 0) div.style.paddingLeft = line.indent + 'px';
+          for (let t = 0; t < line.tokens.length; t++) {
+            const tok = line.tokens.at(t);
+            const sp = document.createElement('span'); sp.textContent = tok.text;
+            if (tok.style === 'bold') sp.classList.add('span-bold');
+            else if (tok.style === 'italic') sp.classList.add('span-italic');
+            if (tok.noteRef) sp.classList.add('span-note');
+            div.appendChild(sp);
+          }
+          frag.appendChild(div);
+        }
+        content.innerHTML = ''; content.appendChild(frag);
+        content.style.transform = '';
+        updateRsvpBar();
+        if (rsvpMode && rsvpView === 'read') { renderRsvpScreen(); return; }
+        document.getElementById('rsvp-overlay').classList.add('hidden');
+        if (page.footnotes && page.footnotes.length > 0) {
+          fnBox.style.display = 'block';
+          fnBox.style.padding = `8px ${cfg.marginRight}px ${cfg.marginBottom}px ${cfg.marginLeft}px`;
+          fnBox.style.fontFamily = cfg.fontFamily;
+          fnBox.style.fontSize = Math.max(12, Math.round(cfg.fontSize * 0.72)) + 'px';
+          fnList.innerHTML = '';
+          for (const nt of page.footnotes) { const d = document.createElement('div'); d.className = 'footnote-item'; d.textContent = nt; fnList.appendChild(d); }
+        } else { fnBox.style.display = 'none'; content.style.paddingBottom = cfg.marginBottom + 'px'; }
+        if (currentBookMeta) { currentBookMeta.curPage = curPage; currentBookMeta.totalPages = bookPages.length; dbPutBook(currentBookMeta).catch(() => {}); }
+      }
+      function repaginate(keepProgress = true) {
+        if (!parsedBook) return;
+        const progress = (bookPages.length > 1) ? curPage / (bookPages.length - 1) : 0;
+        const res = paginateBook(parsedBook, window.innerWidth, window.innerHeight);
+        bookPages = res.pages; bookToc = res.toc; rebuildRsvpIndex();
+        if (keepProgress) curPage = bookPages.length > 1 ? Math.round(progress * (bookPages.length - 1)) : 0;
+        renderCurrentPage();
+      }
+
+      async function openBookRecord(rec) {
+        const xmlText = await extractFb2FromBuffer(rec.buffer);
+        parsedBook = parseFb2Xml(xmlText);
+        currentBookId = rec.id; currentBookMeta = rec;
+        try { localStorage.setItem('fastreader_last_book', rec.id); } catch (e) {}
+        const res = paginateBook(parsedBook, window.innerWidth, window.innerHeight);
+        bookPages = res.pages; bookToc = res.toc; rebuildRsvpIndex();
+        curPage = Math.min(rec.curPage || 0, Math.max(0, bookPages.length - 1));
+        renderCurrentPage();
+      }
+
+      function readFileAsBuffer(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error || new Error('Не удалось прочитать файл с устройства'));
+          reader.readAsArrayBuffer(file);
+        });
+      }
+
+      async function handleFileUpload(file) {
+        if (!file) return;
+        try {
+          showToast('Загрузка книги...');
+          let buf;
+          try {
+            buf = await readFileAsBuffer(file);
+          } catch (e1) {
+            buf = await file.arrayBuffer();
+          }
+          if (!buf || buf.byteLength === 0) throw new Error('Файл пуст (0 байт)');
+
+          const fName = file.name || 'book.fb2';
+          const id = `${fName}_${buf.byteLength}`;
+          let existing = null;
+          try { existing = await dbGetBook(id); } catch (e) {}
+
+          const xmlText = await extractFb2FromBuffer(buf);
+          const parsed = parseFb2Xml(xmlText);
+          if (!parsed || !parsed.paragraphs || parsed.paragraphs.length === 0) {
+            throw new Error('В файле не найден текст книги (проверьте формат FB2)');
+          }
+
+          const rec = {
+            id,
+            fileName: fName,
+            title: parsed.bookTitle || fName,
+            buffer: buf,
+            curPage: existing ? existing.curPage : 0,
+            totalPages: 0,
+            updatedAt: Date.now()
+          };
+          try { await dbPutBook(rec); } catch (e) {}
+          await openBookRecord(rec);
+        } catch (err) {
+          alert('Ошибка: ' + (err && err.message ? err.message : String(err)));
+        }
+      }
+      const vpEl = document.getElementById('page-viewport');
+      let holdTimer = null, holdTriggered = false;
+
+      vpEl.addEventListener('pointerdown', e => {
+        if (!document.getElementById('welcome-screen').classList.contains('hidden')) return;
+        const rect = vpEl.getBoundingClientRect();
+        const relX = (e.clientX - rect.left) / rect.width;
+        holdTriggered = false;
+        if (!rsvpMode && relX >= 0.2 && relX <= 0.8) {
+          holdTimer = setTimeout(() => {
+            holdTriggered = true;
+            rsvpMode = true; rsvpView = 'pick'; rsvpPlaying = false;
+            syncRsvpToCurrentPage();
+            showToast('Режим RSVP');
+            renderCurrentPage();
+          }, 500);
+        }
+      });
+
+      vpEl.addEventListener('pointerup', e => {
+        clearTimeout(holdTimer);
+        if (holdTriggered) return;
+        if (!document.getElementById('welcome-screen').classList.contains('hidden')) return;
+        const rect = vpEl.getBoundingClientRect();
+        const relX = (e.clientX - rect.left) / rect.width;
+
+        if (!rsvpMode) {
+          if (relX < 0.2) { if (curPage > 0) { curPage--; renderCurrentPage(); } }
+          else if (relX > 0.8) { if (curPage + 1 < bookPages.length) { curPage++; renderCurrentPage(); } }
+          else openSettingsModal();
+          return;
+        }
+
+        if (rsvpView === 'read') {
+          if (relX < 0.2) { pauseRsvpPlay(); stepRsvpWord(-1); }
+          else if (relX > 0.8) { pauseRsvpPlay(); stepRsvpWord(1); }
+          else { if (rsvpPlaying) pauseRsvpPlay(); else startRsvpPlay(); }
+          return;
+        }
+
+        const wordEl = e.target.closest('.book-word-pick');
+        if (wordEl) {
+          const fl = parseInt(wordEl.dataset.fl, 10), t = parseInt(wordEl.dataset.t, 10);
+          const found = rsvpWords.findIndex(w => w.flatLineIdx === fl && w.tokIdx === t);
+          if (found >= 0) { rsvpIdx = found; curPage = rsvpWords.at(found).pageIdx; renderCurrentPage(); return; }
+        }
+        if (relX < 0.2) stepRsvpSentence(-1);
+        else if (relX > 0.8) stepRsvpSentence(1);
+      });
+
+      vpEl.addEventListener('pointercancel', () => clearTimeout(holdTimer));
+
+            window.addEventListener('wheel', e => {
+        if (!bookPages.length) return;
+        const anyModal = Array.from(document.querySelectorAll('.modal-overlay')).some(m => !m.classList.contains('hidden'));
+        if (anyModal) return;
+
+        e.preventDefault();
+        const dir = e.deltaY > 0 ? 1 : -1;
+
+        if (!rsvpMode) {
+          if (dir > 0 && curPage + 1 < bookPages.length) { curPage++; renderCurrentPage(); }
+          else if (dir < 0 && curPage > 0) { curPage--; renderCurrentPage(); }
+          return;
+        }
+
+        if (rsvpView === 'pick') {
+          stepRsvpLine(dir);
+        } else if (!rsvpPlaying) {
+          stepRsvpWord(dir);
+        } else {
+          const deltaWpm = e.deltaY < 0 ? 5 : -5;
+          cfg.rsvpWpm = Math.max(60, Math.min(1200, (Number(cfg.rsvpWpm) || 300) + deltaWpm));
+          saveCfg();
+          updateRsvpBar();
+          updateSettingsLabels();
+          showToast(`Скорость: ${cfg.rsvpWpm} сл/мин`);
+        }
+      }, { passive: false, capture: true });
+
+      document.getElementById('rb-prev').onclick = () => { if (rsvpPlaying) pauseRsvpPlay(); if (rsvpView === 'read') stepRsvpWord(-1); else stepRsvpSentence(-1); };
+      document.getElementById('rb-next').onclick = () => { if (rsvpPlaying) pauseRsvpPlay(); if (rsvpView === 'read') stepRsvpWord(1); else stepRsvpSentence(1); };
+            document.querySelectorAll('#rsvp-bar button').forEach(b => {
+        b.addEventListener('click', () => b.blur());
+      });
+      document.getElementById('rb-play').onclick = () => { if (rsvpPlaying) pauseRsvpPlay(); else startRsvpPlay(); };
+      document.getElementById('rb-pick').onclick = () => {
+        pauseRsvpPlay(); rsvpView = 'pick';
+        document.getElementById('rsvp-overlay').classList.add('hidden');
+        renderCurrentPage();
+      };
+      document.getElementById('rb-settings').onclick = () => { if (rsvpPlaying) pauseRsvpPlay(); openSettingsModal(); };
+      document.getElementById('rb-exit').onclick = () => {
+        pauseRsvpPlay(); rsvpMode = false; rsvpView = 'pick';
+        document.getElementById('rsvp-overlay').classList.add('hidden');
+        updateRsvpBar(); showToast('Обычный режим'); renderCurrentPage();
+      };
+      document.getElementById('rb-wpm-m').onclick = () => { cfg.rsvpWpm = Math.max(60, (cfg.rsvpWpm || 300) - 20); saveCfg(); updateRsvpBar(); updateSettingsLabels(); };
+      document.getElementById('rb-wpm-p').onclick = () => { cfg.rsvpWpm = Math.min(1200, (cfg.rsvpWpm || 300) + 20); saveCfg(); updateRsvpBar(); updateSettingsLabels(); };
+      const rbWpmInp = document.getElementById('rb-wpm-inp');
+      rbWpmInp.addEventListener('focus', () => rbWpmInp.select());
+      rbWpmInp.addEventListener('click', () => rbWpmInp.select());
+      rbWpmInp.addEventListener('change', () => {
+        let v = parseInt(rbWpmInp.value, 10);
+        if (!isNaN(v)) { cfg.rsvpWpm = Math.max(60, Math.min(1200, v)); saveCfg(); updateRsvpBar(); updateSettingsLabels(); }
+      });
+      window.addEventListener('keydown', e => {
+        if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+          if (e.key === 'Enter') document.activeElement.blur();
+          return;
+        }
+        const anyOpen = Array.from(document.querySelectorAll('.modal-overlay')).some(m => !m.classList.contains('hidden'));
+        if (e.key === 'Escape') { document.querySelectorAll('.modal-overlay').forEach(m => m.classList.add('hidden')); return; }
+        if (anyOpen) return;
+        if (e.key === ' ') {
+          e.preventDefault();
+          if (rsvpMode) { if (rsvpPlaying) pauseRsvpPlay(); else startRsvpPlay(); }
+          else if (curPage + 1 < bookPages.length) { curPage++; renderCurrentPage(); }
+        } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+          e.preventDefault();
+          if (rsvpMode) { if (rsvpPlaying) pauseRsvpPlay(); if (rsvpView === 'read') stepRsvpWord(1); else stepRsvpSentence(1); }
+          else if (curPage + 1 < bookPages.length) { curPage++; renderCurrentPage(); }
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          if (rsvpMode) {
+            e.preventDefault();
+            const deltaWpm = (e.key === 'ArrowUp') ? 5 : -5;
+            cfg.rsvpWpm = Math.max(60, Math.min(1200, (Number(cfg.rsvpWpm) || 300) + deltaWpm));
+            saveCfg();
+            updateRsvpBar();
+            updateSettingsLabels();
+            showToast(`Скорость: ${cfg.rsvpWpm} сл/мин`);
+          }
+        } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+          e.preventDefault();
+          if (rsvpMode) { if (rsvpPlaying) pauseRsvpPlay(); if (rsvpView === 'read') stepRsvpWord(-1); else stepRsvpSentence(-1); }
+          else if (curPage > 0) { curPage--; renderCurrentPage(); }
+        }
+        else if (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь') openSettingsModal();
+        else if (e.key === 't' || e.key === 'T' || e.key === 'е' || e.key === 'Е') openTocModal();
+      });
+
+      function updateSettingsLabels() {
+        document.getElementById('lbl-toc').textContent = `1. Оглавление (${bookToc.length} глав)`;
+        document.getElementById('lbl-book-name').textContent = `4. Книга: ${currentBookMeta ? currentBookMeta.title : 'не выбрана'}`;
+        document.getElementById('inp-font-size').value = cfg.fontSize;
+        document.getElementById('inp-line-spacing').value = cfg.lineSpacingPct;
+        document.getElementById('lbl-margins').textContent = `8. Поля (Л / П / В / Н): ${cfg.marginLeft} / ${cfg.marginRight} / ${cfg.marginTop} / ${cfg.marginBottom}`;
+        document.getElementById('inp-sb-font').value = cfg.statusFontSize;
+        document.getElementById('inp-sb-margin').value = cfg.statusMargin;
+        document.getElementById('lbl-hyphen').textContent = `10. Переносы слов: ${cfg.hyphenation ? 'Вкл' : 'Выкл'}`;
+        document.getElementById('badge-hyphen').textContent = cfg.hyphenation ? 'Вкл' : 'Выкл';
+        document.getElementById('inp-m-left').value = cfg.marginLeft;
+        document.getElementById('inp-m-right').value = cfg.marginRight;
+        document.getElementById('inp-m-top').value = cfg.marginTop;
+        document.getElementById('inp-m-bottom').value = cfg.marginBottom; document.getElementById('inp-rsvp-wpm').value = cfg.rsvpWpm || 300;
+      }
+
+      function openSettingsModal() { updateSettingsLabels(); applyTheme(); document.getElementById('modal-settings').classList.remove('hidden'); }
+      function openTocModal() {
+        const list = document.getElementById('toc-list'); list.innerHTML = '';
+        document.getElementById('toc-header-title').textContent = `Оглавление (${bookToc.length} глав)`;
+        if (!bookToc.length) list.innerHTML = '<div style="padding:16px; color:var(--muted);">В этой книге нет глав</div>';
+        else {
+          let activeIdx = 0;
+          for (let i = 0; i < bookToc.length; i++) if (bookToc.at(i).page <= curPage) activeIdx = i;
+          bookToc.forEach((item, idx) => {
+            const row = document.createElement('div');
+            row.className = 'menu-row clickable' + (idx === activeIdx ? ' active-item' : '');
+            row.innerHTML = `<div class="row-label">${item.title}</div><div class="row-controls"><b>${item.page + 1}</b></div>`;
+            row.onclick = () => { curPage = item.page; document.getElementById('modal-toc').classList.add('hidden'); document.getElementById('modal-settings').classList.add('hidden'); renderCurrentPage(); };
+            list.appendChild(row);
+          });
+        }
+        document.getElementById('modal-toc').classList.remove('hidden');
+      }
+
+      async function openLibraryModal() {
+        const list = document.getElementById('lib-list'); list.innerHTML = '<div style="padding:16px; color:var(--muted);">Загрузка...</div>';
+        document.getElementById('modal-lib').classList.remove('hidden');
+        let books = new Array(); try { books = await dbGetAllBooks(); } catch (e) {} list.innerHTML = '';
+        if (!books.length) { list.innerHTML = '<div style="padding:16px; color:var(--muted);">Библиотека пуста.</div>'; return; }
+        books.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        for (const b of books) {
+          const row = document.createElement('div');
+          row.className = 'menu-row clickable' + (b.id === currentBookId ? ' active-item' : '');
+          const prog = b.totalPages ? `${b.curPage + 1} / ${b.totalPages} стр.` : '';
+          row.innerHTML = `<div class="row-label"><b>${b.title}</b> <span style="color:var(--muted); font-size:14px;">${prog}</span></div><div class="row-controls"><button class="ctrl-btn btn-del">Удалить</button></div>`;
+          row.onclick = async e => {
+            if (e.target.classList.contains('btn-del')) { e.stopPropagation(); await dbDeleteBook(b.id); openLibraryModal(); return; }
+            document.getElementById('modal-lib').classList.add('hidden'); document.getElementById('modal-settings').classList.add('hidden');
+            await openBookRecord(b);
+          };
+          list.appendChild(row);
+        }
+      }
+
+      document.getElementById('btn-close-settings').onclick = () => document.getElementById('modal-settings').classList.add('hidden');
+      document.getElementById('btn-back-reading').onclick = () => document.getElementById('modal-settings').classList.add('hidden');
+      document.getElementById('row-toc').onclick = openTocModal;
+      document.getElementById('btn-close-toc').onclick = () => document.getElementById('modal-toc').classList.add('hidden');
+      document.getElementById('row-margins').onclick = () => { updateSettingsLabels(); document.getElementById('modal-margins').classList.remove('hidden'); };
+      document.getElementById('btn-close-margins').onclick = () => document.getElementById('modal-margins').classList.add('hidden');
+      document.getElementById('row-open-book').onclick = openLibraryModal;
+      document.getElementById('btn-welcome-lib').onclick = openLibraryModal;
+      document.getElementById('btn-close-lib').onclick = () => document.getElementById('modal-lib').classList.add('hidden');
+      
+      
+
+      const fileInp = document.getElementById('file-input');
+      const onFileSelected = async e => {
+        const files = e.target.files;
+        const f = (files && files.length > 0) ? files.item(0) : null;
+        if (!f) return;
+        document.querySelectorAll('.modal-overlay').forEach(m => m.classList.add('hidden'));
+        await handleFileUpload(f);
+        try { e.target.value = ''; } catch (err) {}
+      };
+      fileInp.addEventListener('change', onFileSelected);
+      fileInp.addEventListener('input', onFileSelected);
+      window.addEventListener('error', ev => alert('JS Error: ' + ev.message));
+      if (false) document.getElementById('file-input').addEventListener('change', async e => {
+        const files = e.target.files;
+        const f = (files && files.length > 0) ? files.item(0) : null;
+        if (f) {
+          document.querySelectorAll('.modal-overlay').forEach(m => m.classList.add('hidden'));
+          await handleFileUpload(f);
+        }
+        try { e.target.value = ''; } catch (err) {}
+      });
+
+      document.getElementById('btn-load-font').onclick = () => document.getElementById('font-input').click();
+      document.getElementById('font-input').onchange = async e => {
+        const f = e.target.files.item(0);
+        if (f) {
+          const face = new FontFace('CustomReaderFont_' + Date.now(), await f.arrayBuffer());
+          await face.load(); document.fonts.add(face);
+          cfg.fontFamily = `'${face.family}', serif`; saveCfg(); repaginate(true);
+        }
+        e.target.value = '';
+      };
+
+      document.querySelectorAll('[data-theme]').forEach(btn => { btn.onclick = () => { cfg.theme = btn.dataset.theme; applyTheme(); saveCfg(); }; });
+      document.getElementById('inp-bg-color').oninput = e => { cfg.theme = 'custom'; cfg.bgColor = e.target.value; applyTheme(); saveCfg(); };
+      document.getElementById('inp-fg-color').oninput = e => { cfg.theme = 'custom'; cfg.fgColor = e.target.value; applyTheme(); saveCfg(); };
+      document.querySelectorAll('[data-font]').forEach(btn => { btn.onclick = () => { cfg.fontFamily = btn.dataset.font; saveCfg(); repaginate(true); }; });
+
+      function bindNumInput(id, cfgKey, min, max) {
+        const el = document.getElementById(id);
+        el.addEventListener('focus', () => el.select());
+        el.addEventListener('click', () => el.select());
+        el.addEventListener('change', () => {
+          let v = parseInt(el.value, 10);
+          if (isNaN(v)) v = cfg[cfgKey];
+          cfg[cfgKey] = Math.max(min, Math.min(max, v));
+          saveCfg(); updateSettingsLabels(); repaginate(true);
+        });
+      }
+
+      bindNumInput('inp-font-size', 'fontSize', 14, 64);
+      bindNumInput('inp-line-spacing', 'lineSpacingPct', 80, 250);
+      bindNumInput('inp-sb-font', 'statusFontSize', 10, 36);
+      bindNumInput('inp-sb-margin', 'statusMargin', 0, 40);
+      bindNumInput('inp-m-left', 'marginLeft', 0, 200);
+      bindNumInput('inp-m-right', 'marginRight', 0, 200);
+      bindNumInput('inp-m-top', 'marginTop', 0, 200);
+      bindNumInput('inp-m-bottom', 'marginBottom', 0, 200); bindNumInput('inp-rsvp-wpm', 'rsvpWpm', 60, 1200);
+
+      document.getElementById('btn-fs-minus').onclick = () => { if (cfg.fontSize > 14) { cfg.fontSize -= 2; saveCfg(); updateSettingsLabels(); repaginate(true); } };
+      document.getElementById('btn-fs-plus').onclick = () => { if (cfg.fontSize < 64) { cfg.fontSize += 2; saveCfg(); updateSettingsLabels(); repaginate(true); } };
+      document.getElementById('btn-ls-minus').onclick = () => { if (cfg.lineSpacingPct > 80) { cfg.lineSpacingPct -= 5; saveCfg(); updateSettingsLabels(); repaginate(true); } };
+      document.getElementById('btn-ls-plus').onclick = () => { if (cfg.lineSpacingPct < 250) { cfg.lineSpacingPct += 5; saveCfg(); updateSettingsLabels(); repaginate(true); } };
+      document.getElementById('btn-sbf-minus').onclick = () => { if (cfg.statusFontSize > 10) { cfg.statusFontSize -= 1; saveCfg(); updateSettingsLabels(); repaginate(true); } };
+      document.getElementById('btn-sbf-plus').onclick = () => { if (cfg.statusFontSize < 36) { cfg.statusFontSize += 1; saveCfg(); updateSettingsLabels(); repaginate(true); } };
+      document.getElementById('btn-sbm-minus').onclick = () => { if (cfg.statusMargin > 0) { cfg.statusMargin -= 1; saveCfg(); updateSettingsLabels(); repaginate(true); } };
+      document.getElementById('btn-wpm-minus').onclick = () => { cfg.rsvpWpm = Math.max(60, (cfg.rsvpWpm || 300) - 20); saveCfg(); updateSettingsLabels(); }; document.getElementById('btn-wpm-plus').onclick = () => { cfg.rsvpWpm = Math.min(1200, (cfg.rsvpWpm || 300) + 20); saveCfg(); updateSettingsLabels(); }; document.getElementById('btn-sbm-plus').onclick = () => { if (cfg.statusMargin < 40) { cfg.statusMargin += 1; saveCfg(); updateSettingsLabels(); repaginate(true); } };
+
+      document.querySelectorAll('[data-m]').forEach(btn => {
+        btn.onclick = () => {
+          const side = btn.dataset.m, delta = parseInt(btn.dataset.d, 10);
+          const key = 'margin' + side.charAt(0).toUpperCase() + side.slice(1);
+          cfg[key] = Math.max(0, Math.min(200, cfg[key] + delta));
+          saveCfg(); updateSettingsLabels(); repaginate(true);
+        };
+      });
+
+      document.getElementById('row-hyphen').onclick = () => { cfg.hyphenation = !cfg.hyphenation; saveCfg(); updateSettingsLabels(); repaginate(true); };
+
+      const dropHint = document.getElementById('drop-hint');
+      window.addEventListener('dragover', e => { e.preventDefault(); dropHint.style.display = 'flex'; });
+      window.addEventListener('dragleave', e => { if (!e.relatedTarget) dropHint.style.display = 'none'; });
+      window.addEventListener('drop', async e => {
+        e.preventDefault(); dropHint.style.display = 'none';
+        const f = e.dataTransfer.files && e.dataTransfer.files.item(0);
+        if (f) await handleFileUpload(f);
+      });
+
+      let resizeTimer = null;
+      window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => repaginate(true), 180); });
+      setInterval(renderStatusBar, 15000);
+
+      (async () => {
+        applyTheme(); renderStatusBar();
+        const lastId = localStorage.getItem('fastreader_last_book');
+        if (lastId) { const rec = await dbGetBook(lastId); if (rec) await openBookRecord(rec); }
+      })();
+    })();
+  </script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
