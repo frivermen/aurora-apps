@@ -132,6 +132,37 @@ static int pages_left_in_chapter(const std::vector<TocItem>& toc, int cur_page, 
   return (rem > 0) ? rem : 0;
 }
 
+static void draw_dithered_image(std::vector<unsigned short>& back_buf, int scr_w, int scr_h, const PositionedImage& img) {
+  if (img.w <= 0 || img.h <= 0 || img.gray.empty()) return;
+  std::vector<int> err_cur(img.w + 2, 0);
+  std::vector<int> err_nxt(img.w + 2, 0);
+  for (int y = 0; y < img.h; y++) {
+    int py = img.y + y;
+    for (int x = 0; x < img.w; x++) {
+      int px = img.x + x;
+      int val = (int)img.gray[y * img.w + x] + err_cur[x + 1];
+      if (val < 0) val = 0;
+      if (val > 255) val = 255;
+      int q = ((val + 8) / 17) * 17;
+      if (q > 255) q = 255;
+      int err = val - q;
+      err_cur[x + 2] += (err * 7) / 16;
+      err_nxt[x]     += (err * 3) / 16;
+      err_nxt[x + 1] += (err * 5) / 16;
+      err_nxt[x + 2] += (err * 1) / 16;
+
+      if (px >= 0 && px < scr_w && py >= 0 && py < scr_h) {
+        unsigned short r5 = (unsigned short)(q >> 3);
+        unsigned short g6 = (unsigned short)(q >> 2);
+        unsigned short b5 = (unsigned short)(q >> 3);
+        back_buf[py * LOGICAL_STRIDE + px] = (r5 << 11) | (g6 << 5) | b5;
+      }
+    }
+    err_cur.swap(err_nxt);
+    std::fill(err_nxt.begin(), err_nxt.end(), 0);
+  }
+}
+
 int main() {
   EpdScreen epd;
   if (!epd.init()) return 1;
@@ -166,6 +197,7 @@ int main() {
   int cur_page = load_book_pos(cfg.book_path, total_pages);
 
   bool need_draw = true;
+  bool clock_tick_only = false;
   bool running = true;
   int flip_count = 0;
 
@@ -190,6 +222,9 @@ int main() {
         ui_font.draw_utf8(&(*epd.back_buf.begin()), 40, H / 2 + 25, "Нажмите правый верхний угол (квадрат 2) для настроек.", W - 40);
       } else {
         const PageData& pd = pages[cur_page];
+        for (size_t i = 0; i < pd.images.size(); i++) {
+          draw_dithered_image(epd.back_buf, W, H, pd.images[i]);
+        }
         for (size_t i = 0; i < pd.words.size(); i++) {
           const PositionedWord& pw = pd.words[i];
           int x = pw.x;
@@ -261,9 +296,11 @@ int main() {
         epd.fill_rect(cfg.margin_left, status_bar_h - 1, W - cfg.margin_left - cfg.margin_right, 1, COLOR_GRAY);
       }
 
-      bool full_clean = (cfg.refresh_every <= 1) || (flip_count % cfg.refresh_every == 0);
+      bool has_img = (total_pages > 0 && !pages[cur_page].images.empty());
+      bool full_clean = !clock_tick_only && (has_img || (cfg.refresh_every <= 1) || (flip_count % cfg.refresh_every == 0));
       epd.flush(full_clean);
-      flip_count++;
+      if (!clock_tick_only) flip_count++;
+      clock_tick_only = false;
       need_draw = false;
     }
 

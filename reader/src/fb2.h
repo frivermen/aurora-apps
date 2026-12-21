@@ -13,9 +13,15 @@ struct PositionedWord {
   std::vector<unsigned int> glyphs;
 };
 
+struct PositionedImage {
+  int x, y, w, h;
+  std::vector<unsigned char> gray;
+};
+
 struct PageData {
   std::vector<PositionedWord> words;
   std::vector<PositionedWord> footnote_words;
+  std::vector<PositionedImage> images;
   int footnote_sep_y;
   PageData() : footnote_sep_y(0) {}
 };

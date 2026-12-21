@@ -8,7 +8,167 @@
 #include <map>
 #include <set>
 
+#include <csetjmp>
+extern "C" {
+#include <jpeglib.h>
+#define PNG_SKIP_SETJMP_CHECK
+#include <png.h>
+}
 #include "epd.h"
+
+struct RawImage {
+  int w, h;
+  std::vector<unsigned char> gray;
+  RawImage() : w(0), h(0) {}
+};
+
+static std::vector<unsigned char> base64_decode(const std::string& b64) {
+  static int lut[256];
+  static bool init = false;
+  if (!init) {
+    for (int i = 0; i < 256; i++) lut[i] = -1;
+    const char* chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (int i = 0; i < 64; i++) lut[(unsigned char)chars[i]] = i;
+    init = true;
+  }
+  std::vector<unsigned char> out;
+  out.reserve((b64.size() * 3) / 4);
+  int val = 0, valb = -8;
+  for (size_t i = 0; i < b64.size(); i++) {
+    int d = lut[(unsigned char)b64[i]];
+    if (d == -1) continue;
+    val = (val << 6) + d;
+    valb += 6;
+    if (valb >= 0) {
+      out.push_back((unsigned char)((val >> valb) & 0xFF));
+      valb -= 8;
+    }
+  }
+  return out;
+}
+
+static RawImage resize_gray_area(const unsigned char* src, int sw, int sh, int dw, int dh) {
+  RawImage res;
+  if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return res;
+  res.w = dw; res.h = dh; res.gray.resize(dw * dh);
+  if (sw == dw && sh == dh) { memcpy(&res.gray[0], src, dw * dh); return res; }
+  for (int y = 0; y < dh; y++) {
+    int sy0 = (y * sh) / dh, sy1 = ((y + 1) * sh) / dh;
+    if (sy1 <= sy0) sy1 = sy0 + 1;
+    if (sy1 > sh) sy1 = sh;
+    for (int x = 0; x < dw; x++) {
+      int sx0 = (x * sw) / dw, sx1 = ((x + 1) * sw) / dw;
+      if (sx1 <= sx0) sx1 = sx0 + 1;
+      if (sx1 > sw) sx1 = sw;
+      int sum = 0, cnt = 0;
+      for (int sy = sy0; sy < sy1; sy++) {
+        const unsigned char* row = src + sy * sw;
+        for (int sx = sx0; sx < sx1; sx++) { sum += row[sx]; cnt++; }
+      }
+      res.gray[y * dw + x] = (unsigned char)(cnt > 0 ? (sum / cnt) : 255);
+    }
+  }
+  return res;
+}
+
+struct JpegErrMgr { struct jpeg_error_mgr pub; jmp_buf setjmp_buffer; };
+static void jpeg_err_exit(j_common_ptr cinfo) { longjmp(((JpegErrMgr*)cinfo->err)->setjmp_buffer, 1); }
+
+static bool decode_jpeg_gray(const std::vector<unsigned char>& buf, RawImage& out, int max_dim) {
+  if (buf.size() < 4 || buf[0] != 0xFF || buf[1] != 0xD8) return false;
+  struct jpeg_decompress_struct cinfo;
+  JpegErrMgr jerr;
+  cinfo.err = jpeg_std_error(&jerr.pub);
+  jerr.pub.error_exit = jpeg_err_exit;
+  if (setjmp(jerr.setjmp_buffer)) { jpeg_destroy_decompress(&cinfo); return false; }
+  jpeg_create_decompress(&cinfo);
+  jpeg_mem_src(&cinfo, (unsigned char*)&buf[0], (unsigned long)buf.size());
+  if (jpeg_read_header(&cinfo, TRUE) != JPEG_HEADER_OK) { jpeg_destroy_decompress(&cinfo); return false; }
+  if (cinfo.jpeg_color_space == JCS_CMYK || cinfo.jpeg_color_space == JCS_YCCK) {
+    cinfo.out_color_space = JCS_CMYK;
+  } else {
+    cinfo.out_color_space = JCS_RGB;
+  }
+  jpeg_start_decompress(&cinfo);
+  int w = (int)cinfo.output_width, h = (int)cinfo.output_height;
+  int comps = cinfo.output_components;
+  if (w <= 0 || h <= 0 || w > 8192 || h > 8192) { jpeg_destroy_decompress(&cinfo); return false; }
+  std::vector<unsigned char> raw(w * h);
+  std::vector<unsigned char> row_buf(w * comps);
+  while ((int)cinfo.output_scanline < h) {
+    int y = (int)cinfo.output_scanline;
+    unsigned char* rp = &row_buf[0];
+    jpeg_read_scanlines(&cinfo, &rp, 1);
+    unsigned char* dst = &raw[y * w];
+    if (comps == 3) {
+      for (int x = 0; x < w; x++) {
+        int r = rp[x * 3], g = rp[x * 3 + 1], b = rp[x * 3 + 2];
+        dst[x] = (unsigned char)((77 * r + 150 * g + 29 * b) >> 8);
+      }
+    } else if (comps == 4) {
+      for (int x = 0; x < w; x++) {
+        // В Adobe CMYK JPEG каналы инвертированы (255 = 0% краски)
+        int c = rp[x * 4], m = rp[x * 4 + 1], yk = rp[x * 4 + 2], k = rp[x * 4 + 3];
+        int r = (c * k) / 255, g = (m * k) / 255, b = (yk * k) / 255;
+        dst[x] = (unsigned char)((77 * r + 150 * g + 29 * b) >> 8);
+      }
+    } else {
+      for (int x = 0; x < w; x++) dst[x] = rp[x * comps];
+    }
+  }
+  jpeg_finish_decompress(&cinfo);
+  jpeg_destroy_decompress(&cinfo);
+  if (w > max_dim || h > max_dim) {
+    int nw = w, nh = h;
+    if (nw > max_dim) { nh = (nh * max_dim) / nw; nw = max_dim; }
+    if (nh > max_dim) { nw = (nw * max_dim) / nh; nh = max_dim; }
+    out = resize_gray_area(&raw[0], w, h, nw, nh);
+  } else { out.w = w; out.h = h; out.gray.swap(raw); }
+  return true;
+}
+struct PngMemReader { const unsigned char* data; size_t size; size_t offset; };
+static void png_read_mem_cb(png_structp png_ptr, png_bytep out_bytes, png_size_t count) {
+  PngMemReader* r = (PngMemReader*)png_get_io_ptr(png_ptr);
+  if (r->offset + count <= r->size) { memcpy(out_bytes, r->data + r->offset, count); r->offset += count; }
+}
+
+static bool decode_png_gray(const std::vector<unsigned char>& buf, RawImage& out, int max_dim) {
+  if (buf.size() < 8 || png_sig_cmp((png_bytep)&buf[0], 0, 8) != 0) return false;
+  png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+  if (!png_ptr) return false;
+  png_infop info_ptr = png_create_info_struct(png_ptr);
+  if (!info_ptr) { png_destroy_read_struct(&png_ptr, NULL, NULL); return false; }
+  if (setjmp(png_jmpbuf(png_ptr))) { png_destroy_read_struct(&png_ptr, &info_ptr, NULL); return false; }
+  PngMemReader reader = { &buf[0], buf.size(), 0 };
+  png_set_read_fn(png_ptr, &reader, png_read_mem_cb);
+  png_read_info(png_ptr, info_ptr);
+  png_uint_32 w = 0, h = 0; int bit_depth = 0, color_type = 0;
+  png_get_IHDR(png_ptr, info_ptr, &w, &h, &bit_depth, &color_type, NULL, NULL, NULL);
+  if (w == 0 || h == 0 || w > 8192 || h > 8192) { png_destroy_read_struct(&png_ptr, &info_ptr, NULL); return false; }
+  if (bit_depth == 16) png_set_strip_16(png_ptr);
+  if (color_type == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png_ptr);
+  if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8) png_set_expand_gray_1_2_4_to_8(png_ptr);
+  if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS)) png_set_tRNS_to_alpha(png_ptr);
+  png_color_16 white_bg = { 0, 255, 255, 255, 255 };
+  png_set_background(png_ptr, &white_bg, PNG_BACKGROUND_GAMMA_SCREEN, 0, 1.0);
+  if (color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_RGB_ALPHA || color_type == PNG_COLOR_TYPE_PALETTE) {
+    png_set_rgb_to_gray(png_ptr, 1, -1, -1);
+  }
+  png_read_update_info(png_ptr, info_ptr);
+  std::vector<unsigned char> raw(w * h);
+  std::vector<png_bytep> rows(h);
+  for (png_uint_32 y = 0; y < h; y++) rows[y] = &raw[y * w];
+  png_read_image(png_ptr, &rows[0]);
+  png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
+  int iw = (int)w, ih = (int)h;
+  if (iw > max_dim || ih > max_dim) {
+    int nw = iw, nh = ih;
+    if (nw > max_dim) { nh = (nh * max_dim) / nw; nw = max_dim; }
+    if (nh > max_dim) { nw = (nw * max_dim) / nh; nh = max_dim; }
+    out = resize_gray_area(&raw[0], iw, ih, nw, nh);
+  } else { out.w = iw; out.h = ih; out.gray.swap(raw); }
+  return true;
+}
 typedef std::vector<unsigned char> ByteVec;
 typedef std::vector<PositionedWord> WordPosVec;
 
@@ -22,6 +182,7 @@ struct ParagraphItem {
   bool is_empty;
   bool is_title;
   int toc_index;
+  std::string image_id;
   std::vector<StyledSpan> spans;
   ParagraphItem() : is_empty(false), is_title(false), toc_index(-1) {}
 };
@@ -32,6 +193,10 @@ struct FB2ParseContext {
   bool in_p;
   bool in_title;
   bool skip_binary;
+  bool in_coverpage;
+  std::string cur_bin_id;
+  std::string cur_bin_b64;
+  std::map<std::string, RawImage> images;
   int italic_depth;
   int bold_depth;
   std::string cur_a_href;
@@ -44,7 +209,7 @@ struct FB2ParseContext {
   std::map<std::string, std::string> notes;
 
   FB2ParseContext()
-      : in_body(false), in_notes_body(false), in_p(false), in_title(false), skip_binary(false), italic_depth(0), bold_depth(0) {}
+      : in_body(false), in_notes_body(false), in_p(false), in_title(false), skip_binary(false), in_coverpage(false), italic_depth(0), bold_depth(0) {}
 };
 
 static FontStyle current_style(const FB2ParseContext* ctx) {
@@ -71,6 +236,17 @@ static void XMLCALL on_start(void* data, const char* name, const char** atts) {
   FB2ParseContext* ctx = (FB2ParseContext*)data;
   if (strcmp(name, "binary") == 0) {
     ctx->skip_binary = true;
+    const char* id = find_attr(atts, "id");
+    ctx->cur_bin_id = id ? id : "";
+    ctx->cur_bin_b64.clear();
+  } else if (strcmp(name, "coverpage") == 0) {
+    ctx->in_coverpage = true;
+  } else if ((ctx->in_body || ctx->in_coverpage) && !ctx->skip_binary && strcmp(name, "image") == 0) {
+    const char* href = find_attr(atts, "href");
+    if (href && href[0] == '#' && href[1] != '\0') {
+      if (ctx->in_p && !ctx->cur_para.spans.empty()) { ctx->paragraphs.push_back(ctx->cur_para); ctx->cur_para.spans.clear(); }
+      ParagraphItem img_p; img_p.image_id = href + 1; ctx->paragraphs.push_back(img_p);
+    }
   } else if (strcmp(name, "body") == 0) {
     const char* bname = find_attr(atts, "name");
     if (bname && (strcmp(bname, "notes") == 0 || strcmp(bname, "footnotes") == 0)) {
@@ -138,7 +314,14 @@ static std::string extract_para_text(const ParagraphItem& p) {
 static void XMLCALL on_end(void* data, const char* name) {
   FB2ParseContext* ctx = (FB2ParseContext*)data;
   if (strcmp(name, "binary") == 0) {
-    ctx->skip_binary = false;
+    if (!ctx->cur_bin_id.empty() && !ctx->cur_bin_b64.empty()) {
+      std::vector<unsigned char> raw_bytes = base64_decode(ctx->cur_bin_b64);
+      RawImage img;
+      bool ok = decode_jpeg_gray(raw_bytes, img, 1024) || decode_png_gray(raw_bytes, img, 1024); if (ok) ctx->images[ctx->cur_bin_id] = img;
+    }
+    ctx->cur_bin_id.clear(); ctx->cur_bin_b64.clear(); ctx->skip_binary = false;
+  } else if (strcmp(name, "coverpage") == 0) {
+    ctx->in_coverpage = false;
   } else if (strcmp(name, "body") == 0) {
     ctx->in_body = false;
     ctx->in_notes_body = false;
@@ -205,6 +388,10 @@ static void XMLCALL on_end(void* data, const char* name) {
 
 static void XMLCALL on_text(void* data, const XML_Char* s, int len) {
   FB2ParseContext* ctx = (FB2ParseContext*)data;
+  if (ctx->skip_binary) {
+    if (len > 0 && !ctx->cur_bin_id.empty()) ctx->cur_bin_b64.append(s, len);
+    return;
+  }
   if (ctx->in_notes_body && !ctx->skip_binary && ctx->in_p && !ctx->cur_note_id.empty()) {
     for (int i = 0; i < len; i++) {
       char c = s[i];
@@ -631,6 +818,46 @@ std::vector<PageData> paginate_fb2(const std::string& path, FontRenderer& font, 
       }
       continue;
     }
+    if (!para.image_id.empty()) {
+      std::map<std::string, RawImage>::const_iterator it = ctx.images.find(para.image_id);
+      if (it != ctx.images.end() && it->second.w > 0 && it->second.h > 0) {
+        const RawImage& src_img = it->second;
+        int max_img_w = MAX_W;
+        int max_img_h = (scr_h - MARGIN_T - MARGIN_B) - 16;
+        if (max_img_h < 60) max_img_h = 60;
+        int dw = src_img.w, dh = src_img.h;
+        if (dw > max_img_w) { dh = (dh * max_img_w) / dw; dw = max_img_w; }
+        if (dh > max_img_h) { dw = (dw * max_img_h) / dh; dh = max_img_h; }
+        if (dw < 8) dw = 8;
+        if (dh < 8) dh = 8;
+
+        int top_y = cur_y - ((cfg.font_size * 85) / 100);
+        if (top_y < MARGIN_T) top_y = MARGIN_T;
+        int avail_h = (scr_h - MARGIN_B - cur_fn_height) - top_y;
+        if (dh > avail_h && (!cur_page.words.empty() || !cur_page.images.empty())) {
+          build_footnotes_block(page_notes, footnote_font, cfg.footnote_font_size, MARGIN_L, MAX_W, scr_h - MARGIN_B, cur_page.footnote_words, cur_page.footnote_sep_y);
+          pages.push_back(cur_page);
+          cur_page = PageData();
+          page_notes.clear(); page_note_ids.clear(); cur_fn_height = 0;
+          cur_y = MARGIN_T; top_y = MARGIN_T;
+        }
+        RawImage scaled = resize_gray_area(&src_img.gray[0], src_img.w, src_img.h, dw, dh);
+        PositionedImage pimg;
+        pimg.x = MARGIN_L + (MAX_W - dw) / 2;
+        pimg.y = top_y; pimg.w = dw; pimg.h = dh;
+        pimg.gray.swap(scaled.gray);
+        cur_page.images.push_back(pimg);
+        cur_y = top_y + dh + LINE_H;
+        if (cur_y > scr_h - MARGIN_B - cur_fn_height) {
+          build_footnotes_block(page_notes, footnote_font, cfg.footnote_font_size, MARGIN_L, MAX_W, scr_h - MARGIN_B, cur_page.footnote_words, cur_page.footnote_sep_y);
+          pages.push_back(cur_page);
+          cur_page = PageData();
+          page_notes.clear(); page_note_ids.clear(); cur_fn_height = 0;
+          cur_y = MARGIN_T;
+        }
+      }
+      continue;
+    }
 
     if (para.toc_index >= 0 || para.toc_index <= -2) {
       if (!cur_page.words.empty()) {
@@ -797,7 +1024,7 @@ std::vector<PageData> paginate_fb2(const std::string& path, FontRenderer& font, 
       }
     }
   }
-  if (!cur_page.words.empty() || pages.empty()) {
+  if (!cur_page.words.empty() || !cur_page.images.empty() || pages.empty()) {
     build_footnotes_block(page_notes, footnote_font, cfg.footnote_font_size, MARGIN_L, MAX_W, scr_h - MARGIN_B, cur_page.footnote_words, cur_page.footnote_sep_y);
     pages.push_back(cur_page);
   }

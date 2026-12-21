@@ -31,7 +31,7 @@ add_executable(fast_reader
     src/ui.cpp
     src/power.cpp
 )
-target_link_libraries(fast_reader freetype expat z rt)
+target_link_libraries(fast_reader freetype expat jpeg png12 z rt)
 
 set(BOOX_IP "192.168.50.22" CACHE STRING "IP address of Onyx Boox")
 set(BOOX_REMOTE_DIR "/media/sd/progs/reader")
